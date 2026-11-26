@@ -1,0 +1,9 @@
+{
+  "appId": "com.quizchecker.app",
+  "appName": "Quiz Checker",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#eef0f3"
+  }
+}
