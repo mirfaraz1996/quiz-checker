@@ -1,4 +1,7 @@
 import { mean } from '../core/stats';
+import { clock, duration, momentOf, parseSubject, status } from '../core/timetable';
+import { me } from '../tt/actions';
+import { useNow } from '../tt/clock';
 import { keyComplete } from '../core/grade';
 import { haptic } from '../device';
 import { db } from '../store';
@@ -18,6 +21,33 @@ function Stat({ value, label, suffix = '' }: { value: number | null; label: stri
       <b>{value === null ? '–' : Math.round(shown) + suffix}</b>
       <span>{label}</span>
     </div>
+  );
+}
+
+/** A glance at the timetable from the marking side. */
+function NextClass() {
+  const nav = useNav();
+  const date = useNow(15000);
+  const t = db.timetable;
+  const who = me(t);
+  if (!t || !who) return null;
+  const state = status(t, who, momentOf(date));
+  const current = state.current[0];
+  const next = state.next && state.next.daysAhead === 0 ? state.next : null;
+  const focus = current ?? next?.session;
+  if (!focus) return null;
+  return (
+    <button class="next-class" onClick={() => (haptic(), nav.tab('today'))}>
+      <Icon name="today" size={20} />
+      <span>
+        <strong>{parseSubject(focus.subject).title}</strong>
+        <small>
+          {current ? `In class until ${clock(current.end)}` : `In ${duration(Math.ceil(next!.inMinutes))}`}
+          {focus.room ? `, ${focus.room}` : ''}
+        </small>
+      </span>
+      <Icon name="next" size={16} />
+    </button>
   );
 }
 
@@ -51,6 +81,7 @@ export function Home() {
       subtitle={new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
       class="home"
     >
+      <NextClass />
       {db.sections.length === 0 ? (
         <Empty icon="classes" title="Add your first class" text="A class holds your students, quizzes and marks.">
           <button class="btn primary" onClick={() => openClassForm(nav)}>New class</button>

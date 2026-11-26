@@ -1,5 +1,6 @@
 /** Everything is saved on the phone. */
 import { exists, readBase64, readText, remove, writeBase64, writeText } from './files';
+import { isTimetable, mergeTimetables } from './core/timetable';
 import { samplePage } from './sample';
 import type { Database, Settings, Submission } from './types';
 
@@ -19,6 +20,7 @@ export const DEFAULTS: Settings = {
   options: 4,
   marksPerQuestion: 1,
   partBMax: 15,
+  module: 'marking',
 };
 
 export const settings = (): Settings => ({ ...DEFAULTS, ...db.settings });
@@ -171,6 +173,7 @@ export async function eraseAll() {
   await update((d) => {
     d.sections = [];
     d.quizzes = [];
+    delete d.timetable;
   });
   // Overwrite the automatic backup too, so "erase" really erases.
   await update(() => {});
@@ -185,5 +188,6 @@ export function mergeBackup(incoming: Database) {
     d.sections = merge(d.sections, incoming.sections);
     d.quizzes = merge(d.quizzes, incoming.quizzes);
     d.submissions = merge(d.submissions, incoming.submissions);
+    if (isTimetable(incoming.timetable)) d.timetable = mergeTimetables(d.timetable, incoming.timetable);
   });
 }

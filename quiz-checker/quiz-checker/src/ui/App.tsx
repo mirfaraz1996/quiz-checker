@@ -2,10 +2,19 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { haptic, statusBar } from '../device';
 import { checkQueue } from './queries';
-import { db, saveError, settings, subscribe } from '../store';
+import { db, saveError, setSetting, settings, subscribe } from '../store';
+import { exists as inTimetable, reminders } from '../core/timetable';
+import { me } from '../tt/actions';
+import { syncReminders } from '../tt/reminders';
+import { Today } from './tt/Today';
+import { Week } from './tt/Week';
+import { Find } from './tt/Find';
+import { Browse, WhoScreen } from './tt/Browse';
+import { Clashes, Manage } from './tt/Manage';
+import { Meet } from './tt/Meet';
 import { drag } from './gestures';
 import { Icon, type IconName } from './icons';
-import { NavContext, type Nav, type Route, type Tab } from './nav';
+import { moduleOf, NavContext, type Module, type Nav, type Route, type Tab } from './nav';
 import { closeAllSheets, Overlays } from './overlay';
 import { Home } from './Home';
 import { Classes } from './Classes';
@@ -24,15 +33,32 @@ interface Entry {
   route: Route;
 }
 
-const TABS: { tab: Tab; label: string; icon: IconName }[] = [
-  { tab: 'home', label: 'Home', icon: 'home' },
-  { tab: 'classes', label: 'Classes', icon: 'classes' },
-  { tab: 'reports', label: 'Reports', icon: 'chart' },
-  { tab: 'settings', label: 'Settings', icon: 'gear' },
-];
+interface TabItem {
+  tab: Tab;
+  label: string;
+  icon: IconName;
+}
 
-let nextKey = 10;
+// Two tabs on each side of the round middle button.
+const TABS: Record<Module, TabItem[]> = {
+  marking: [
+    { tab: 'home', label: 'Home', icon: 'home' },
+    { tab: 'classes', label: 'Classes', icon: 'classes' },
+    { tab: 'reports', label: 'Reports', icon: 'chart' },
+    { tab: 'settings', label: 'Settings', icon: 'gear' },
+  ],
+  timetable: [
+    { tab: 'today', label: 'Today', icon: 'today' },
+    { tab: 'week', label: 'My week', icon: 'calendar' },
+    { tab: 'browse', label: 'Browse', icon: 'list' },
+    { tab: 'manage', label: 'Manage', icon: 'gear' },
+  ],
+};
+const ALL_TABS: Tab[] = ['home', 'classes', 'reports', 'settings', 'today', 'week', 'find', 'browse', 'manage'];
+
+let nextKey = 20;
 const root = (tab: Tab, key: number): Entry => ({ key, route: { name: tab } });
+const freshStacks = () => Object.fromEntries(ALL_TABS.map((t, i) => [t, [root(t, i + 1)]])) as Record<Tab, Entry[]>;
 
 function view(route: Route) {
   switch (route.name) {
@@ -54,6 +80,22 @@ function view(route: Route) {
       return <ReviewScreen id={route.id} queue={route.queue} />;
     case 'student':
       return <StudentScreen id={route.id} roll={route.roll} name={route.student} />;
+    case 'today':
+      return <Today />;
+    case 'week':
+      return <Week />;
+    case 'find':
+      return <Find />;
+    case 'browse':
+      return <Browse />;
+    case 'manage':
+      return <Manage />;
+    case 'who':
+      return <WhoScreen who={route.who} />;
+    case 'meet':
+      return <Meet initial={route.whos} />;
+    case 'clashes':
+      return <Clashes />;
   }
 }
 
@@ -78,15 +120,17 @@ export function App() {
     return () => document.removeEventListener('focusout', reset);
   }, []);
 
-  const [tab, setTab] = useState<Tab>('home');
-  const [stacks, setStacks] = useState<Record<Tab, Entry[]>>({
-    home: [root('home', 1)],
-    classes: [root('classes', 2)],
-    reports: [root('reports', 3)],
-    settings: [root('settings', 4)],
-  });
+  const [tab, showTab] = useState<Tab>(() => (settings().module === 'timetable' ? 'today' : 'home'));
+  // Where each half of the app was left.
+  const lastTab = useRef<Record<Module, Tab>>({ marking: 'home', timetable: 'today' });
+  lastTab.current[moduleOf(tab)] = tab;
+  const setTab = (to: Tab) => {
+    showTab(to);
+    if (moduleOf(to) !== settings().module) setSetting({ module: moduleOf(to) });
+  };
+  const [stacks, setStacks] = useState(freshStacks);
   const [leaving, setLeaving] = useState<{ tab: Tab; entry: Entry } | null>(null);
-  const visited = useRef(new Set<Tab>(['home']));
+  const visited = useRef(new Set<Tab>([tab]));
   visited.current.add(tab);
   const stack = stacks[tab];
   const current = useRef({ tab, stack });
@@ -117,6 +161,10 @@ export function App() {
         setTab(to);
         if (path.length)
           setStacks((s) => ({ ...s, [to]: [s[to][0], ...path.map((route) => ({ key: ++nextKey, route }))] }));
+      },
+      module(to) {
+        closeAllSheets();
+        setTab(lastTab.current[to]);
       },
     }),
     [],
@@ -160,21 +208,29 @@ export function App() {
     },
   });
 
-  // Close screens whose class or quiz no longer exists.
+  // Close screens whose class, quiz or timetable no longer exists.
   useEffect(() => {
-    const exists = ({ route }: Entry) =>
-      route.name === 'section' || route.name === 'student'
-        ? db.sections.some((x) => x.id === route.id)
-        : route.name === 'quiz' || route.name === 'key'
-          ? db.quizzes.some((x) => x.id === route.id)
-          : true;
+    const exists = ({ route }: Entry) => {
+      if (route.name === 'section' || route.name === 'student') return db.sections.some((x) => x.id === route.id);
+      if (route.name === 'quiz' || route.name === 'key') return db.quizzes.some((x) => x.id === route.id);
+      if (route.name === 'meet' || route.name === 'clashes') return !!db.timetable;
+      if (route.name === 'who') return !!db.timetable && inTimetable(db.timetable, route.who);
+      return true;
+    };
     if (Object.values(stacks).every((list) => list.every(exists))) return;
     const keep = (list: Entry[]) => {
       const gone = list.findIndex((e) => !exists(e));
       return gone < 0 ? list : list.slice(0, gone);
     };
-    setStacks((all) => ({ home: keep(all.home), classes: keep(all.classes), reports: keep(all.reports), settings: keep(all.settings) }));
+    setStacks((all) => Object.fromEntries(ALL_TABS.map((t) => [t, keep(all[t])])) as Record<Tab, Entry[]>);
   });
+
+  // Keep the iPhone's scheduled reminders in step with the timetable.
+  const t = db.timetable;
+  const who = me(t);
+  const planned = t && who && t.remind.on ? reminders(t, who, t.remind.lead) : [];
+  const plan = JSON.stringify(planned);
+  useEffect(() => void syncReminders(planned), [plan]);
 
   const s = settings();
   const dark = useDark(s.theme);
@@ -187,7 +243,8 @@ export function App() {
   const immersive = top === 'review' || top === 'key';
   const toCheck = checkQueue().length;
 
-  const tabButton = ({ tab: t, label, icon }: (typeof TABS)[number]) => (
+  const module = moduleOf(tab);
+  const tabButton = ({ tab: t, label, icon }: TabItem) => (
     <button
       key={t}
       class={t === tab ? 'on' : ''}
@@ -211,7 +268,7 @@ export function App() {
     <NavContext.Provider value={nav}>
       <div class={`app ${immersive ? 'immersive' : ''}`} data-theme={dark ? 'dark' : 'light'} data-accent={s.accent} ref={frame}>
         <div class="views" onPointerDownCapture={swipeBack.onPointerDown}>
-          {TABS.filter((t) => visited.current.has(t.tab)).map(({ tab: t }) => {
+          {ALL_TABS.filter((t) => visited.current.has(t)).map((t) => {
             const entries = leaving?.tab === t ? [...stacks[t], leaving.entry] : stacks[t];
             const topAt = stacks[t].length - 1;
             return (
@@ -229,24 +286,39 @@ export function App() {
           })}
         </div>
         <nav class="tabbar">
-          {TABS.slice(0, 2).map(tabButton)}
-          <button
-            class="scan-button"
-            aria-label="Scan sheets"
-            onClick={() => {
-              haptic('bump');
-              // On a quiz screen the sheets are almost certainly for that quiz.
-              const route = stack[stack.length - 1].route;
-              openScan(nav, route.name === 'quiz' ? route.id : undefined);
-            }}
-          >
-            <span><Icon name="scan" size={28} /></span>
-            Scan
-          </button>
-          {TABS.slice(2).map(tabButton)}
+          {TABS[module].slice(0, 2).map(tabButton)}
+          {module === 'marking' ? (
+            <button
+              class="scan-button"
+              aria-label="Scan sheets"
+              onClick={() => {
+                haptic('bump');
+                // On a quiz screen the sheets are almost certainly for that quiz.
+                const route = stack[stack.length - 1].route;
+                openScan(nav, route.name === 'quiz' ? route.id : undefined);
+              }}
+            >
+              <span><Icon name="scan" size={28} /></span>
+              Scan
+            </button>
+          ) : (
+            <button
+              class={`scan-button ${tab === 'find' ? 'on' : ''}`}
+              aria-current={tab === 'find' ? 'page' : undefined}
+              onClick={() => {
+                haptic('bump');
+                if (tab === 'find') setStacks((all) => ({ ...all, find: all.find.slice(0, 1) }));
+                else setTab('find');
+              }}
+            >
+              <span><Icon name="search" size={26} /></span>
+              Who’s free
+            </button>
+          )}
+          {TABS[module].slice(2).map(tabButton)}
         </nav>
         {saveError && <div class="banner" role="alert">{saveError}</div>}
-        {!s.onboarded && db.sections.length === 0 && <Onboarding />}
+        {!s.onboarded && db.sections.length === 0 && !db.timetable && <Onboarding />}
         <Overlays />
       </div>
     </NavContext.Provider>

@@ -10,7 +10,7 @@ import { plural } from './queries';
 import { clearSample, loadSample } from './sampleActions';
 import { ACCENTS, COLORS, today } from './theme';
 
-async function backup() {
+export async function backup() {
   try {
     showToast(await shareFile(`Quiz Checker backup ${today()}.json`, JSON.stringify(db), 'application/json'));
   } catch (e) {
@@ -18,13 +18,14 @@ async function backup() {
   }
 }
 
-async function restore(file: File) {
+export async function restore(file: File) {
   try {
     const data = JSON.parse(await file.text());
     if (!isDatabase(data)) throw new Error('bad');
+    const lessons = data.timetable?.lessons?.length;
     const ok = await confirmSheet(
       'Restore this backup?',
-      `It has ${plural(data.sections.length, 'class', 'classes')} and ${plural(data.submissions.length, 'marked sheet')}. They are added to what is here, and matching records are replaced.`,
+      `It has ${plural(data.sections.length, 'class', 'classes')}, ${plural(data.submissions.length, 'marked sheet')}${lessons ? ` and a timetable with ${plural(lessons, 'lesson')}` : ''}. They are added to what is here, and matching records are replaced.`,
       'Restore',
     );
     if (!ok) return;
@@ -47,6 +48,39 @@ const tips = () =>
       <li>Boxes outlined in yellow were unclear. Check them before you export.</li>
     </ul>
   ));
+
+export function Appearance() {
+  const s = settings();
+  const set = (change: Partial<Settings>) => setSetting(change);
+  return (
+    <>
+      <div class="panel">
+        <Segmented
+          options={[
+            { value: 'system', label: 'Auto' },
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+          value={s.theme}
+          onChange={(theme) => set({ theme })}
+        />
+        <div class="swatches" role="radiogroup" aria-label="Accent colour">
+          {ACCENTS.map((a) => (
+            <button key={a} role="radio" aria-checked={a === s.accent} aria-label={a} style={{ background: COLORS[a] }} onClick={() => (haptic(), set({ accent: a }))}>
+              {a === s.accent && <Icon name="check" size={20} />}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div class="group">
+        <div class="row static">
+          <span class="row-main">Vibration feedback</span>
+          <Toggle label="Vibration feedback" checked={s.haptics} onChange={(haptics) => set({ haptics })} />
+        </div>
+      </div>
+    </>
+  );
+}
 
 export function SettingsScreen() {
   const s = settings();
@@ -74,30 +108,7 @@ export function SettingsScreen() {
   return (
     <Screen root title="Settings">
       <h2 class="heading">Appearance</h2>
-      <div class="panel">
-        <Segmented
-          options={[
-            { value: 'system', label: 'Auto' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-          ]}
-          value={s.theme}
-          onChange={(theme) => set({ theme })}
-        />
-        <div class="swatches" role="radiogroup" aria-label="Accent colour">
-          {ACCENTS.map((a) => (
-            <button key={a} role="radio" aria-checked={a === s.accent} aria-label={a} style={{ background: COLORS[a] }} onClick={() => (haptic(), set({ accent: a }))}>
-              {a === s.accent && <Icon name="check" size={20} />}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div class="group">
-        <div class="row static">
-          <span class="row-main">Vibration feedback</span>
-          <Toggle label="Vibration feedback" checked={s.haptics} onChange={(haptics) => set({ haptics })} />
-        </div>
-      </div>
+      <Appearance />
 
       <h2 class="heading">Marking</h2>
       <div class="group">
@@ -149,7 +160,7 @@ export function SettingsScreen() {
           'Erase everything',
           '',
           async () => {
-            if (await confirmSheet('Erase everything?', 'All classes, quizzes, marks and scanned pages are removed from this phone. This cannot be undone.', 'Erase everything')) {
+            if (await confirmSheet('Erase everything?', 'All classes, quizzes, marks, scanned pages and the timetable are removed from this phone. This cannot be undone.', 'Erase everything')) {
               await eraseAll();
               showToast('Everything erased');
             }
@@ -163,7 +174,7 @@ export function SettingsScreen() {
         {row('camera', 'Scanning tips', '', tips)}
         {row('help', 'Show the introduction', '', openTour)}
       </div>
-      <p class="hint center">Quiz Checker 2.0. Your marks stay on this phone.</p>
+      <p class="hint center">Quiz Checker 3.0. Your marks and timetable stay on this phone.</p>
     </Screen>
   );
 }

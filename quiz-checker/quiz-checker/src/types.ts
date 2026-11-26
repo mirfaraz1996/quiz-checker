@@ -1,4 +1,5 @@
 import type { Rect } from './core/grid';
+import type { Timetable } from './core/timetable';
 
 export interface Student {
   roll: string;
@@ -69,6 +70,8 @@ export interface Settings {
   options: number;
   marksPerQuestion: number;
   partBMax: number;
+  /** Which half of the app was last open. */
+  module: 'marking' | 'timetable';
 }
 
 export interface Database {
@@ -77,4 +80,5 @@ export interface Database {
   quizzes: Quiz[];
   submissions: Submission[];
   settings?: Partial<Settings>;
+  timetable?: Timetable;
 }

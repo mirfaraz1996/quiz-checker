@@ -2,7 +2,7 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { haptic } from '../device';
 import type { Rect } from '../core/grid';
-import { pageUrl } from '../store';
+import { pageUrl, settings } from '../store';
 import { drag } from './gestures';
 import { Icon, type IconName } from './icons';
 import { useNav } from './nav';
@@ -22,7 +22,7 @@ export function Screen(props: {
   const nav = useNav();
   const [scrolled, setScrolled] = useState(false);
   return (
-    <div class={`screen ${props.footer ? 'has-dock' : ''} ${props.class ?? ''}`}>
+    <div class={`screen ${props.root ? 'root' : ''} ${props.footer ? 'has-dock' : ''} ${props.class ?? ''}`}>
       <header class={`navbar ${scrolled ? 'solid' : ''}`}>
         <div class="navbar-side">
           {!props.root && (
@@ -32,7 +32,7 @@ export function Screen(props: {
             </button>
           )}
         </div>
-        <div class="navbar-title" aria-hidden="true">{props.title}</div>
+        {props.root ? <ModuleSwitch /> : <div class="navbar-title" aria-hidden="true">{props.title}</div>}
         <div class="navbar-side end">{props.action}</div>
       </header>
       <div class="scroll" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 38)}>
@@ -43,6 +43,22 @@ export function Screen(props: {
         </div>
       </div>
       {props.footer && <footer class="dock">{props.footer}</footer>}
+    </div>
+  );
+}
+
+/** The switch at the top of every first screen, between the two halves of the app. */
+function ModuleSwitch() {
+  const nav = useNav();
+  const current = settings().module;
+  return (
+    <div class="modules" role="tablist" aria-label="Part of the app">
+      <span class="thumb" style={{ transform: `translateX(${current === 'timetable' ? 100 : 0}%)` }} />
+      {(['marking', 'timetable'] as const).map((m) => (
+        <button key={m} role="tab" aria-selected={m === current} onClick={() => (haptic(), nav.module(m))}>
+          {m === 'marking' ? 'Marking' : 'Timetable'}
+        </button>
+      ))}
     </div>
   );
 }

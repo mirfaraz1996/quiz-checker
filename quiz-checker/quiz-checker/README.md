@@ -1,12 +1,14 @@
 # Quiz Checker (iPhone)
 
 Scan a filled answer key, scan the stack of student sheets, and get marks by section and quiz.
+Import a teachers' timetable PDF to see your classes, a countdown to the next one, and who is free.
 Everything runs on the phone. No server, no account, no AI subscription.
 
 - **Part 1:** put the app on GitHub (once)
 - **Part 2:** build it (about 10 minutes, on GitHub's Mac)
 - **Part 3:** install it on your iPhone
 - **Part 4:** mark a quiz
+- **Part 5:** use the timetable
 
 ## Part 1. Put the code on GitHub
 
@@ -35,7 +37,7 @@ for a fix.
 ## Updating to a new version
 
 Upload the changed files into the same folders on GitHub, wait for the build, and install the new `.ipa` with the same
-Apple ID **over** the old app. Your classes and marks stay.
+Apple ID **over** the old app. Your classes, marks and timetable stay.
 
 ## Part 3. Install on your iPhone
 
@@ -94,6 +96,27 @@ made-up classes to explore, and removes them again.
   Handwritten names will sometimes be wrong; the name line is shown so you can fix them.
 - Does **not** mark written answers or diagrams. You type that number.
 
+## Part 5. Use the timetable
+
+Switch between **Marking** and **Timetable** at the top of the screen.
+
+1. On **Today**, press **Import a PDF** and choose the timetable (Files, iCloud Drive or a download). Then pick your
+   name, or your class if you are a student.
+2. **Today** shows the class now or next with a countdown, the rest of the day, and the week at a glance. Turn on
+   **Remind me before class** and allow notifications. Reminders repeat weekly and arrive with the app closed.
+3. **My week** shows each day, or the whole week as a grid. The share button sends it as text or makes a calendar file.
+4. **Who's free** lists free teachers, rooms or classes for any day and time. **Find a time for everyone** shows the
+   shared gaps of several people or classes, with the empty rooms.
+5. **Browse** opens the week of any teacher, class, room or subject.
+6. **Manage** imports a new version, adds or corrects lessons, lists double bookings and removes the timetable.
+
+What it can read: a text PDF exported from aSc Timetables with one page for each teacher, days down the side and lecture
+times across the top. Each page's printed totals are checked on import. Scanned or photographed timetables, and class or
+room layouts, are not read.
+
+"Free" only means no lesson in the files you imported. People and rooms used by departments that are not in those files
+may look free when they are not. Reminders do not know about holidays: turn them off during breaks.
+
 ## For developers
 
 ```
@@ -103,5 +126,7 @@ npm run dev     # screens in a desktop browser (no camera or text recognition th
 ```
 
 - `src/core` finds the grid, reads letters, matches names, computes marks. `src/ui` holds the screens.
+- `src/core/timetable*.ts` reads the timetable layout and answers questions about it; `src/tt` loads PDFs (pdf.js) and
+  schedules reminders.
 - `plugins/sheet-scanner` is the Swift code (Apple document camera and Vision text recognition).
 - `training/train.py` retrains the letter model on EMNIST Letters (Cohen, Afshar, Tapson, van Schaik, 2017).
