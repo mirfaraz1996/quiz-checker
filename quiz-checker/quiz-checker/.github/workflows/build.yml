@@ -1,0 +1,73 @@
+name: Build iPhone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    name: Build QuizChecker.ipa
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build the app screens and copy them into the iPhone project
+        run: |
+          npm run build
+          npx cap sync ios
+
+      - name: Compile for iPhone (unsigned)
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/derived \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build/xcodebuild.log
+
+      - name: Show compile errors
+        if: failure()
+        run: |
+          if [ -f build/xcodebuild.log ]; then
+            {
+              echo '### Compile errors (copy these if you need help)'
+              echo '```'
+              grep -E "error:" build/xcodebuild.log | sort -u | head -60 || tail -40 build/xcodebuild.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Package the .ipa
+        run: |
+          mkdir -p build/Payload
+          cp -R build/derived/Build/Products/Release-iphoneos/App.app build/Payload/
+          (cd build && zip -qry QuizChecker.ipa Payload)
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: QuizChecker-ipa
+          path: build/QuizChecker.ipa
+          if-no-files-found: error
