@@ -32,6 +32,11 @@ quizzes or mark files to a public repository.
 If the run turns red, open it. The summary page lists the compile errors. Copy them into the chat with Claude and ask
 for a fix.
 
+## Updating to a new version
+
+Upload the changed files into the same folders on GitHub, wait for the build, and install the new `.ipa` with the same
+Apple ID **over** the old app. Your classes and marks stay.
+
 ## Part 3. Install on your iPhone
 
 Using Sideloadly (sideloadly.io) on Windows or Mac:
@@ -54,20 +59,24 @@ With a free Apple ID the app stops opening after 7 days until it is signed again
 - run Sideloadly again with the same `.ipa` and the same Apple ID, or
 - use SideStore (docs.sidestore.io), which refreshes on the phone itself after a one-time setup with a computer.
 
-**Install over the existing app. Never delete it first**: deleting it deletes your marks. Use **Save backup** on the
-home screen regularly. A free Apple ID also allows only 3 sideloaded apps at once.
+**Install over the existing app. Never delete it first**: deleting it deletes your marks. Use
+**Settings > Back up** regularly. A free Apple ID also allows only 3 sideloaded apps at once.
 
 ## Part 4. Mark a quiz
 
-1. **New section**. Open **Class list** and paste `roll number, name`, one student per line. Optional, but it makes
-   name reading far more reliable.
-2. **New quiz**. Defaults: 15 boxes, A to D, 1 mark each, written part out of 15.
-3. **Answer key > Scan key sheet** (a blank sheet with the right letters written in). Check the letters, **Save key**.
-4. **Scan student sheets**. Point the camera at each page; it captures and flattens them itself. Press **Save** when the
-   stack is done. Do about 20 pages per batch.
-5. Open sheets marked in yellow. Each box shows the handwriting above the letter the app read. Tap a box to change it,
-   type the written part marks, then **Done, next sheet**.
-6. **Export results (CSV)** opens in Excel, Numbers or Google Sheets.
+1. **Classes > +** to create a class. Open it, then **... > Paste class list** and paste `roll number, name`, one student
+   per line. Optional, but it makes name reading far more reliable.
+2. **New quiz**. Defaults: 15 boxes, A to D, 1 mark each, written part out of 15. Change the defaults in **Settings**.
+3. **Key > Set answer key > Scan a filled-in sheet** (a sheet with the right letters written in), or tap the letters.
+4. **Scan sheets** and point the camera at each page; it captures and flattens them itself. Press **Save** when the stack
+   is done. Do about 20 pages per batch.
+5. Tap **Check them now**. Yellow boxes were unclear: tap one to see the handwriting large and pick the letter. Add the
+   written part marks, then **Looks good, next**. Swipe sideways to move between students.
+6. Quiz **... > Export marks** gives a spreadsheet file (CSV) that opens in Excel, Numbers or Google Sheets. A class's
+   **Gradebook** tab exports all its quizzes at once.
+
+Swipe a row left to delete it. Swipe from the left edge to go back. **Settings > Add sample data** fills the app with
+made-up classes to explore, and removes them again.
 
 ### Getting accurate reading
 

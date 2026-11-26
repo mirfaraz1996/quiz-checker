@@ -1,19 +1,34 @@
-/** Everything is saved on the phone, in the app's private Library folder. */
-import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
-import type { Database, Submission } from './types';
+/** Everything is saved on the phone. */
+import { exists, readBase64, readText, remove, writeBase64, writeText } from './files';
+import { samplePage } from './sample';
+import type { Database, Settings, Submission } from './types';
 
 const ROOT = 'quizchecker';
 const DB = `${ROOT}/db.json`;
 const BACKUP = `${ROOT}/db.backup.json`;
-const directory = Directory.Library;
 
 export let db: Database = { version: 1, sections: [], quizzes: [], submissions: [] };
+
+export const DEFAULTS: Settings = {
+  theme: 'system',
+  accent: 'indigo',
+  haptics: true,
+  passPercent: 50,
+  onboarded: false,
+  questions: 15,
+  options: 4,
+  marksPerQuestion: 1,
+  partBMax: 15,
+};
+
+export const settings = (): Settings => ({ ...DEFAULTS, ...db.settings });
 
 const listeners = new Set<() => void>();
 export function subscribe(fn: () => void) {
   listeners.add(fn);
   return () => void listeners.delete(fn);
 }
+export const redraw = () => listeners.forEach((fn) => fn());
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -24,20 +39,11 @@ export function isDatabase(v: unknown): v is Database {
 
 async function read(path: string): Promise<{ text: string; data: Database } | null> {
   try {
-    const { data } = await Filesystem.readFile({ path, directory, encoding: Encoding.UTF8 });
-    const parsed = JSON.parse(data as string);
-    return isDatabase(parsed) ? { text: data as string, data: parsed } : null;
+    const text = await readText(path);
+    const data = JSON.parse(text);
+    return isDatabase(data) ? { text, data } : null;
   } catch {
     return null;
-  }
-}
-
-async function exists(path: string) {
-  try {
-    await Filesystem.stat({ path, directory });
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -57,35 +63,35 @@ export async function load() {
 let queue: Promise<unknown> = Promise.resolve();
 export let saveError = '';
 
-const write = (path: string, data: string) =>
-  Filesystem.writeFile({ path, data, directory, encoding: Encoding.UTF8, recursive: true });
-
 /** Apply a change, redraw, and save. Saves run one after another. */
 export function update(change: (db: Database) => void): Promise<void> {
   change(db);
-  listeners.forEach((fn) => fn());
+  redraw();
   const text = JSON.stringify(db);
   const done = queue.then(async () => {
+    const before = saveError;
     try {
-      if (lastGood) await write(BACKUP, lastGood);
-      await write(DB, text);
+      if (lastGood) await writeText(BACKUP, lastGood);
+      await writeText(DB, text);
       lastGood = text;
       saveError = '';
     } catch (e) {
       saveError = 'Could not save. Free some space on your phone, then make any change to retry.';
       console.error(e);
     }
-    listeners.forEach((fn) => fn());
+    if (saveError !== before) redraw();
   });
   queue = done;
   return done;
 }
 
+export const setSetting = (change: Partial<Settings>) => update((d) => (d.settings = { ...d.settings, ...change }));
+
 const pagePath = (id: string) => `${ROOT}/pages/${id}.jpg`;
 const urls = new Map<string, string>();
 
 export async function savePage(id: string, jpegBase64: string) {
-  await Filesystem.writeFile({ path: pagePath(id), data: jpegBase64, directory, recursive: true });
+  await writeBase64(pagePath(id), jpegBase64);
 }
 
 /** A URL for a saved page image, or null if the picture is gone (e.g. restored backup). */
@@ -93,10 +99,13 @@ export async function pageUrl(id: string): Promise<string | null> {
   const cached = urls.get(id);
   if (cached) return cached;
   try {
-    const { data } = await Filesystem.readFile({ path: pagePath(id), directory });
-    const bin = atob(data as string);
-    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+    let url: string;
+    if (id.startsWith('sample:')) url = samplePage(id);
+    else {
+      const bin = atob(await readBase64(pagePath(id)));
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+    }
     urls.set(id, url);
     return url;
   } catch {
@@ -107,9 +116,9 @@ export async function pageUrl(id: string): Promise<string | null> {
 export async function deletePages(subs: Submission[]) {
   for (const page of subs.flatMap((s) => s.pages)) {
     const url = urls.get(page.id);
-    if (url) URL.revokeObjectURL(url);
+    if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
     urls.delete(page.id);
-    await Filesystem.deleteFile({ path: pagePath(page.id), directory }).catch(() => {});
+    if (!page.id.startsWith('sample:')) await remove(pagePath(page.id));
   }
 }
 
@@ -117,6 +126,54 @@ export async function removeSubmissions(match: (s: Submission) => boolean) {
   const gone = db.submissions.filter(match);
   await update((d) => (d.submissions = d.submissions.filter((s) => !match(s))));
   await deletePages(gone);
+}
+
+/**
+ * Removes one sheet but keeps its pictures until `commit` is called,
+ * so the teacher can undo.
+ */
+export function removeWithUndo(id: string) {
+  const index = db.submissions.findIndex((s) => s.id === id);
+  if (index < 0) return null;
+  const gone = db.submissions[index];
+  update((d) => d.submissions.splice(index, 1));
+  let undone = false;
+  return {
+    undo() {
+      undone = true;
+      update((d) => {
+        // The quiz may have been deleted in the meantime.
+        if (d.quizzes.some((q) => q.id === gone.quizId)) d.submissions.splice(index, 0, gone);
+      });
+    },
+    commit() {
+      if (!undone) deletePages([gone]);
+    },
+  };
+}
+
+export async function removeQuiz(id: string) {
+  await removeSubmissions((s) => s.quizId === id);
+  await update((d) => (d.quizzes = d.quizzes.filter((q) => q.id !== id)));
+}
+
+export async function removeSection(id: string) {
+  const quizzes = new Set(db.quizzes.filter((q) => q.sectionId === id).map((q) => q.id));
+  await removeSubmissions((s) => quizzes.has(s.quizId));
+  await update((d) => {
+    d.quizzes = d.quizzes.filter((q) => q.sectionId !== id);
+    d.sections = d.sections.filter((s) => s.id !== id);
+  });
+}
+
+export async function eraseAll() {
+  await removeSubmissions(() => true);
+  await update((d) => {
+    d.sections = [];
+    d.quizzes = [];
+  });
+  // Overwrite the automatic backup too, so "erase" really erases.
+  await update(() => {});
 }
 
 /** Adds what is in a backup. Records with the same id are replaced. */

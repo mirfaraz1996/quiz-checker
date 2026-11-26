@@ -9,6 +9,9 @@ export interface Section {
   id: string;
   name: string;
   roster: Student[];
+  color?: string;
+  /** Made-up data for trying the app out. */
+  sample?: boolean;
 }
 
 export interface Quiz {
@@ -55,9 +58,23 @@ export interface Submission {
   createdAt: number;
 }
 
+export interface Settings {
+  theme: 'system' | 'light' | 'dark';
+  accent: string;
+  haptics: boolean;
+  /** A score at or above this percentage is a pass. */
+  passPercent: number;
+  onboarded: boolean;
+  questions: number;
+  options: number;
+  marksPerQuestion: number;
+  partBMax: number;
+}
+
 export interface Database {
   version: 1;
   sections: Section[];
   quizzes: Quiz[];
   submissions: Submission[];
+  settings?: Partial<Settings>;
 }

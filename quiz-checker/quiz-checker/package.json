@@ -1,6 +1,6 @@
 {
   "name": "quiz-checker",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
   "dependencies": {
     "@capacitor/core": "^8.6.3",
     "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/haptics": "^8.0.2",
     "@capacitor/ios": "^8.6.3",
     "@capacitor/share": "^8.0.3",
     "preact": "^10.29.8",

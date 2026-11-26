@@ -113,7 +113,7 @@ export async function readStudentSheets(
   urls: string[],
   quiz: Quiz,
   section: Section,
-  progress: (message: string) => void,
+  progress: (page: number, total: number) => void,
 ): Promise<{ added: Submission[]; error: string }> {
   const out: Submission[] = [];
   let at = 0;
@@ -121,7 +121,7 @@ export async function readStudentSheets(
     for (let i = 0; i < urls.length; i++) {
       releaseCanvases();
       at = i + 1;
-      progress(`Reading page ${i + 1} of ${urls.length}`);
+      progress(i + 1, urls.length);
       await pause();
       const { picture, sheet } = await open(urls[i], quiz.questions, quiz.options);
       const lines = await recognise(jpeg(picture, 0.85));
