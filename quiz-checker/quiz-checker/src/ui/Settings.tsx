@@ -177,7 +177,7 @@ export function SettingsScreen() {
         {row('camera', 'Scanning tips', '', tips)}
         {row('help', 'Show the introduction', '', openTour)}
       </div>
-      <p class="hint center">Quiz Checker 3.1. Your marks and timetable stay on this phone.</p>
+      <p class="hint center">Quiz Checker 3.2. Your marks and timetable stay on this phone.</p>
     </Screen>
   );
 }

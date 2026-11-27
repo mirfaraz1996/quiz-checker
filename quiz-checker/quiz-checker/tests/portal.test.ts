@@ -47,7 +47,8 @@ class FakeSap implements Bridge {
     this.actions.push(command.cmd);
     const done = this.act(command);
     this.busy = 2;
-    if (command.cmd === 'save' && this.save === 'missing') return { result: JSON.stringify({ ok: false, why: 'No Save button.' }) };
+    if (command.cmd === 'save' && this.save === 'missing')
+      return { result: JSON.stringify({ ok: false, why: 'No Save button.' }) };
     // The click went through but the answer was lost.
     if (command.cmd === 'save' && this.save === 'no-reply') return { failed: 'lost' };
     const marked = this.actions.filter((a) => a === 'choose').length;
@@ -121,6 +122,10 @@ class FakeSap implements Bridge {
         : null,
       saved: [...this.saved],
       errors: [...this.errors],
+      messages: [],
+      events: [],
+      term: '',
+      more: false,
       dialog: this.dialog,
       list: this.list,
       problem: '',
@@ -319,5 +324,124 @@ describe('saving attendance to SAP', () => {
     await failure(portal.save(request()));
     await portal.save(request());
     expect(portal.log.join('\n')).not.toMatch(/10000\d|Sample/);
+  });
+});
+
+/** SAP's class list in front of one calendar. Classes are made up. */
+class FakeList implements Bridge {
+  open = '';
+  picked = '';
+  busy = 0;
+  held = false;
+  /** Which of the three ways of selecting a row this page takes. */
+  takes = 0;
+  actions: string[] = [];
+  refusals = 0;
+
+  async run(script: string) {
+    const command = JSON.parse(script.slice(script.lastIndexOf(')(') + 2, -1)) as Command;
+    if (command.cmd === 'state') return { result: JSON.stringify(this.state()) };
+    this.actions.push(command.cmd === 'pick' ? `pick${command.way}` : command.cmd);
+    this.busy = 2;
+    if (command.cmd === 'pick' && command.way === this.takes) this.picked = command.key;
+    if (command.cmd === 'continue') {
+      if (this.held) this.refusals++;
+      else this.open = command.key;
+    }
+    if (command.cmd === 'restart') this.open = this.picked = '';
+    return { result: JSON.stringify({ ok: true }) };
+  }
+
+  private state(): PageState {
+    const busy = this.busy > 0;
+    if (busy) this.busy--;
+    const [code, event] = this.open.split('|');
+    const refusal = { id: `refusal-${this.refusals}`, type: 'error', text: 'User 1 is maintaining the attendance' };
+    return {
+      page: this.open ? 'attendance' : 'select',
+      pending: busy ? 1 : 0,
+      quiet: busy ? 0 : 5000,
+      loading: false,
+      event: event ?? '',
+      module: '',
+      code: this.open ? code : '',
+      days: this.open ? [{ date: '2026-11-25', status: 'incomplete' }] : [],
+      klass: null,
+      saved: [],
+      errors: [],
+      messages: !this.open && this.refusals ? [refusal] : [],
+      events: this.open
+        ? []
+        : ['AAA1|First', 'BBB2|Second'].map((key) => {
+            const [c, title] = key.split('|');
+            return { key, title, code: c, module: title, selected: this.picked === key };
+          }),
+      term: 'Fall 2026',
+      more: false,
+      dialog: false,
+      list: false,
+      problem: '',
+    };
+  }
+}
+
+const listed = () => {
+  const sap = new FakeList();
+  const portal = new Portal(sap, 'driver', async () => {}, 100, 3000);
+  return { sap, portal };
+};
+
+describe('choosing a class on SAP', () => {
+  it('selects the class, presses Continue and waits for its calendar', async () => {
+    const { sap, portal } = listed();
+    expect(courseKey(await portal.openCourse('BBB2|Second'))).toBe('BBB2|Second');
+    expect(sap.actions).toEqual(['pick0', 'continue']);
+  });
+
+  it('tries the other ways of selecting a row before giving up', async () => {
+    const { sap, portal } = listed();
+    sap.takes = 2;
+    await portal.openCourse('AAA1|First');
+    expect(sap.actions).toEqual(['pick0', 'pick1', 'pick2', 'continue']);
+  });
+
+  it('never presses Continue when the row will not select', async () => {
+    const { sap, portal } = listed();
+    sap.takes = 9;
+    expect(await failure(portal.openCourse('AAA1|First'))).toMatchObject({ trouble: 'page', saved: 'no' });
+    expect(sap.actions).toEqual(['pick0', 'pick1', 'pick2']);
+  });
+
+  it('passes on what SAP says when it refuses, each time', async () => {
+    const { sap, portal } = listed();
+    sap.held = true;
+    for (let i = 0; i < 2; i++) {
+      const error = await failure(portal.openCourse('AAA1|First'));
+      expect(error).toMatchObject({ trouble: 'sap', saved: 'no', message: 'User 1 is maintaining the attendance' });
+    }
+    sap.held = false;
+    await portal.openCourse('AAA1|First');
+    expect(sap.open).toBe('AAA1|First');
+  });
+
+  it('leaves an open class with Start Over to open another', async () => {
+    const { sap, portal } = listed();
+    sap.open = 'AAA1|First';
+    await portal.openCourse('AAA1|First');
+    expect(sap.actions).toEqual([]);
+    await portal.openCourse('BBB2|Second');
+    expect(sap.actions).toEqual(['restart', 'pick0', 'continue']);
+  });
+
+  it('opens the class again when SAP is back at its list', async () => {
+    const { sap, portal } = listed();
+    expect(courseKey(await portal.calendar('AAA1|First'))).toBe('AAA1|First');
+    expect(sap.actions).toEqual(['pick0', 'continue']);
+  });
+
+  it('does not open a class that has left the list', async () => {
+    const { sap, portal } = listed();
+    expect(await failure(portal.openCourse('CCC3|Third'))).toMatchObject({ trouble: 'changed' });
+    expect(sap.actions).toEqual([]);
   });
 });

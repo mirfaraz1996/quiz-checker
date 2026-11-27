@@ -23,8 +23,26 @@ export interface ClassView {
   rows: Row[];
 }
 
+/** A class in SAP's list, before its calendar is opened. */
+export interface EventRow {
+  /** The same as the `courseKey` of the calendar it opens. */
+  key: string;
+  title: string;
+  code: string;
+  module: string;
+  selected: boolean;
+}
+
+export interface Message {
+  id: string;
+  /** 'error', 'warning', 'success' or 'information', as SAP labels it. */
+  type: string;
+  text: string;
+}
+
 export interface PageState {
-  page: 'attendance' | 'login' | 'other' | 'away';
+  /** 'home' is SAP's start page; 'select' is the screen where the class is chosen. */
+  page: 'attendance' | 'select' | 'home' | 'login' | 'other' | 'away';
   pending: number;
   quiet: number;
   loading: boolean;
@@ -36,6 +54,12 @@ export interface PageState {
   /** Ids of SAP messages saying a save succeeded. */
   saved: string[];
   errors: string[];
+  messages: Message[];
+  events: EventRow[];
+  /** The academic session and year the class list is for. */
+  term: string;
+  /** SAP has more classes than are on the screen. */
+  more: boolean;
   dialog: boolean;
   list: boolean;
   problem: string;
@@ -67,6 +91,11 @@ export interface Bridge {
 
 export type Command =
   | { cmd: 'state' }
+  | { cmd: 'outline' }
+  | { cmd: 'launch'; hash: string; tile: boolean }
+  | { cmd: 'pick'; key: string; way: 0 | 1 | 2 }
+  | { cmd: 'continue'; key: string }
+  | { cmd: 'restart' }
   | { cmd: 'day'; date: string }
   | { cmd: 'month'; dir: -1 | 1 }
   | { cmd: 'open'; no: string }
@@ -144,6 +173,10 @@ export class Portal {
       klass: null,
       saved: [],
       errors: [],
+      messages: [],
+      events: [],
+      term: '',
+      more: false,
       dialog: false,
       list: false,
       problem: '',
@@ -151,27 +184,54 @@ export class Portal {
     };
   }
 
-  private async act(command: Exclude<Command, { cmd: 'state' }>) {
-    const label = command.cmd === 'open' || command.cmd === 'choose' ? command.cmd : JSON.stringify(command);
+  /** What kinds of control are on the page, for a report. */
+  async outline(): Promise<string[]> {
+    return (await this.send<string[]>({ cmd: 'outline' })).value ?? [];
+  }
+
+  private async act(command: Exclude<Command, { cmd: 'state' | 'outline' }>) {
+    // Student numbers and class names stay out of the log.
+    const label =
+      command.cmd === 'open' || command.cmd === 'choose' || command.cmd === 'continue' || command.cmd === 'launch'
+        ? command.cmd
+        : command.cmd === 'pick'
+          ? `pick, way ${command.way}`
+          : JSON.stringify(command);
     const { value } = await this.send<{ ok: boolean; why?: string }>(command);
     this.note(`${label}: ${value?.ok ? 'pressed' : (value?.why ?? 'no reply')}`);
     if (!value?.ok) throw new PortalError('page', value?.why ?? NOT_READY);
   }
 
+  /** Opens the attendance application from SAP's home page. */
+  async launch(hash: string, tile: boolean) {
+    await this.act({ cmd: 'launch', hash, tile });
+  }
+
   /**
-   * Waits until the page shows what is wanted and has been still for two reads.
-   * Time is counted in reads, so a phone that was asleep does not time out at once.
+   * Waits until the class list or a calendar shows what is wanted and has been
+   * still for two reads. Time is counted in reads, so a phone that was asleep
+   * does not time out at once.
    */
-  async settle(want: (s: PageState) => boolean, what: string, quiet = 500): Promise<PageState> {
+  async settle(want: (s: PageState) => boolean, what: string, quiet = 500, timeout = this.timeout): Promise<PageState> {
     let last = '';
     let state: PageState | null = null;
-    for (let spent = 0; spent <= this.timeout; spent += this.tick) {
+    for (let spent = 0; spent <= timeout; spent += this.tick) {
       state = await this.read();
       if (state.page === 'login') throw new PortalError('signed-out', 'The university signed you out. Sign in again.');
       if (state.dialog) throw new PortalError('dialog', 'SAP is showing a question or message. Open the SAP page to read it.');
-      const still = state.page === 'attendance' && !state.loading && state.pending === 0 && state.quiet >= quiet;
+      const known = state.page === 'attendance' || state.page === 'select';
+      const still = known && !state.loading && state.pending === 0 && state.quiet >= quiet;
       if (still && want(state)) {
-        const now = JSON.stringify([state.klass, state.days, state.saved, state.errors, state.list]);
+        const now = JSON.stringify([
+          state.page,
+          state.klass,
+          state.days,
+          state.events,
+          state.saved,
+          state.errors,
+          state.messages,
+          state.list,
+        ]);
         if (now === last) return state;
         last = now;
       } else last = '';
@@ -197,6 +257,67 @@ export class Portal {
     return klass;
   }
 
+  /** The class list or the calendar, whichever SAP is showing. */
+  calendarOrList() {
+    return this.settle((s) => (s.page === 'attendance' ? s.days.length > 0 : s.events.length > 0), 'your classes');
+  }
+
+  /** Goes from a calendar back to the class list, with SAP's own button. */
+  async leaveCourse(): Promise<PageState> {
+    await this.act({ cmd: 'restart' });
+    return this.settle((s) => s.page === 'select' && s.events.length > 0, 'the class list', 900);
+  }
+
+  /** Selects a class in SAP's list, presses Continue and waits for its calendar. */
+  async openCourse(key: string): Promise<PageState> {
+    let state = await this.calendarOrList();
+    if (state.page === 'attendance') {
+      if (courseKey(state) === key) return state;
+      state = await this.leaveCourse();
+    }
+    if (state.events.filter((e) => e.key === key).length !== 1)
+      throw new PortalError('changed', 'That class is not in SAP’s list. Check the list again.');
+    const picked = (s: PageState) =>
+      s.events
+        .filter((e) => e.selected)
+        .map((e) => e.key)
+        .join() === key;
+    // SAP may take a row selection in more than one way, so each is tried in turn.
+    for (const way of [0, 1, 2] as const) {
+      if (picked(state)) break;
+      await this.act({ cmd: 'pick', key, way });
+      try {
+        state = await this.settle(picked, 'the class to be selected', 500, this.timeout / 4);
+      } catch (e) {
+        if ((e as PortalError).trouble !== 'timeout') throw e;
+        state = await this.read();
+      }
+    }
+    if (!picked(state)) throw new PortalError('page', 'The app could not select this class. Choose it on the SAP page.');
+
+    const before = new Set(state.messages.map((m) => m.id));
+    const news = (s: PageState) => s.messages.filter((m) => !before.has(m.id));
+    await this.act({ cmd: 'continue', key });
+    const refused = (messages: Message[]) => new PortalError('sap', messages.map((m) => m.text).join(' '));
+    try {
+      // SAP can take a long time to build the calendar.
+      state = await this.settle(
+        (s) => (s.page === 'attendance' ? s.days.length > 0 : news(s).length > 0),
+        'the class calendar',
+        900,
+        this.timeout * 2,
+      );
+    } catch (e) {
+      // The same refusal as before may stay on screen without counting as new.
+      const left = (e as PortalError).trouble === 'timeout' ? await this.read() : null;
+      if (left?.page === 'select' && left.messages.length) throw refused(left.messages);
+      throw e;
+    }
+    if (state.page === 'select') throw refused(news(state));
+    if (courseKey(state) !== key) throw new PortalError('changed', 'SAP opened a different class.');
+    return state;
+  }
+
   /** Presses a calendar arrow and waits for other months. */
   private async turn(state: PageState, dir: -1 | 1) {
     const first = state.days[0].date;
@@ -204,9 +325,16 @@ export class Portal {
     return this.settle((s) => !!s.days.length && s.days[0].date !== first, 'the next month');
   }
 
+  /** The calendar, opened again first if SAP has gone back to its class list. */
+  async calendar(course?: string): Promise<PageState> {
+    const state = course === undefined ? null : await this.calendarOrList();
+    if (state?.page === 'select') return this.openCourse(course!);
+    return this.settle((s) => !!s.days.length, 'the calendar');
+  }
+
   /** Moves SAP's calendar until it holds the whole of a month. */
-  async showMonth(month: string): Promise<PageState> {
-    let state = await this.settle((s) => !!s.days.length, 'the calendar');
+  async showMonth(month: string, course?: string): Promise<PageState> {
+    let state = await this.calendar(course);
     for (let turns = 0; ; turns++) {
       const shown = wholeMonths(state.days);
       if (shown.includes(month)) return state;
@@ -216,9 +344,10 @@ export class Portal {
   }
 
   /** Brings a date into SAP's calendar, selects it and reads the class. */
-  async openDate(date: string): Promise<{ state: PageState; klass: ClassView }> {
-    let state = await this.settle((s) => !!s.days.length, 'the attendance screen');
-    if (!state.days.some((d) => d.date === date)) state = await this.showMonth(date.slice(0, 7));
+  async openDate(date: string, course?: string): Promise<{ state: PageState; klass: ClassView }> {
+    let state = await this.calendar(course);
+    // SAP may show a day of the next or previous month without its class.
+    if (!wholeMonths(state.days).includes(date.slice(0, 7))) state = await this.showMonth(date.slice(0, 7));
     if (state.klass?.date !== date) {
       await this.act({ cmd: 'day', date });
       state = await this.settle((s) => s.klass?.date === date && s.klass.rows.length > 0, 'the class to open', 900);
@@ -247,7 +376,7 @@ export class Portal {
     const { date, seen } = request;
     const absent = new Set(request.absent);
     hooks.step?.('open');
-    const opened = await this.openDate(date);
+    const opened = await this.openDate(date, request.course);
     let { klass } = opened;
     if (request.course !== undefined && courseKey(opened.state) !== request.course)
       throw new PortalError('changed', 'SAP is showing another class. Choose the right one and try again.');

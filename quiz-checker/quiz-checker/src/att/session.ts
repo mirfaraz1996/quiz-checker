@@ -10,6 +10,7 @@ import {
   wholeMonths,
   type ClassView,
   type DayStatus,
+  type EventRow,
   type PageState,
   type SaveHooks,
   type SaveRequest,
@@ -23,11 +24,21 @@ export interface Course {
 }
 
 const empty = () => ({
-  /** The SAP page is open, signed in and showing a calendar. */
+  /** The SAP page is open, signed in and showing the class list or a calendar. */
   connected: false,
   /** SAP's page may hold marks that were never saved, so it must be started again. */
   stale: false,
+  /** The class whose calendar was last read. */
   course: null as Course | null,
+  /** SAP's list of classes, as last read. */
+  events: [] as EventRow[],
+  term: '',
+  /** SAP has more classes than the app could read. */
+  moreEvents: false,
+  /** The teacher is looking at the list to change class. */
+  choosing: false,
+  /** The key of the class being opened in SAP. */
+  opening: '',
   /** Dates that have a class, from the months read so far. */
   days: {} as Record<string, DayStatus>,
   months: [] as string[],
@@ -87,8 +98,12 @@ function sap(): Portal {
   return portal;
 }
 
-/** Takes in the course and calendar that SAP is showing. */
+/** Takes in the class list, or the course and calendar, that SAP is showing. */
 function adopt(state: PageState) {
+  if (state.page === 'select') {
+    if (state.events.length) change({ events: state.events, term: state.term, moreEvents: state.more, problem: '' });
+    return;
+  }
   if (state.page !== 'attendance' || !state.days.length) return;
   const key = courseKey(state);
   const same = att.course?.key === key;
@@ -99,6 +114,9 @@ function adopt(state: PageState) {
     for (const d of state.days) if (d.date.startsWith(month) && d.status !== 'none') days[d.date] = d.status;
     months.add(month);
   }
+  // SAP's calendar can lag behind the open class until the next save.
+  const open = state.klass;
+  if (open && open.completed !== null && days[open.date]) days[open.date] = open.completed ? 'done' : 'incomplete';
   change({
     course: {
       key,
@@ -121,8 +139,13 @@ function failed(error: unknown): never {
   throw e;
 }
 
+/** The page has finished loading and shows a calendar or the class list. */
 const ready = (s: PageState | null) =>
-  !!s && s.page === 'attendance' && !s.loading && s.pending === 0 && !s.dialog && s.days.length > 0;
+  !!s &&
+  !s.loading &&
+  s.pending === 0 &&
+  !s.dialog &&
+  ((s.page === 'attendance' && s.days.length > 0) || (s.page === 'select' && s.events.length > 0));
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const look = () =>
@@ -136,72 +159,168 @@ const monthBefore = (date: Date) => {
 };
 
 /**
- * Starts SAP again and shows its sign-in page. The app takes over by itself when
- * the calendar appears. False when the teacher closes the page first.
+ * Leaves the open class with SAP's own button before the page is thrown away, so
+ * that SAP does not go on treating the class as being marked. Best effort.
  */
-export async function connect(): Promise<boolean> {
-  abandon();
-  change({ connected: false, busy: '', problem: '' });
-  const ok = await queue(async () => {
-    await view.open(settings().portalUrl);
-    let closed = false;
-    const shown = view
-      .show({
-        title: 'University',
-        hint: 'Sign in if asked, then choose your class. The app takes over when its calendar appears.',
-        secondary: 'Close',
-      })
-      .finally(() => (closed = true));
-    // A failure is passed on below; this only stops it counting as unhandled meanwhile.
-    shown.catch(() => {});
-    let state: PageState | null = null;
-    for (let steady = 0; !closed && steady < 2; ) {
-      await pause(1000);
-      state = await look();
-      steady = ready(state) ? steady + 1 : 0;
-    }
-    if (!closed) await view.hide();
-    await shown;
-    // The teacher may close the page just as the calendar arrives.
-    if (!ready(state)) state = await look();
-    if (!ready(state)) return false;
-    adopt(state!);
-    change({ connected: true, stale: false, generation: att.generation + 1 });
-    return true;
-  }).catch(failed);
-  if (ok) refresh();
-  return ok;
+async function release() {
+  if (!att.connected) return;
+  await new Portal(view, driver, undefined, 300, 6000).leaveCourse().catch(() => {});
 }
 
-/** SAP starts again so that another class can be picked on its own screens. */
-export async function chooseClass(): Promise<boolean> {
-  abandon();
-  change({ busy: '', problem: '' });
-  const ok = await queue(async () => {
-    await view.open(settings().portalUrl);
-    const bar: Bar = {
-      title: 'Choose a class',
-      hint: 'Open the class on SAP. When its calendar shows, tap Use this class.',
-      primary: 'Use this class',
-      secondary: 'Close',
-    };
-    for (;;) {
-      const button = await view.show(bar);
-      const state = await look();
-      if (ready(state)) {
-        adopt(state!);
-        change({ connected: true, stale: false, generation: att.generation + 1 });
-        return true;
-      }
-      if (button !== 'primary') {
-        change({ connected: false });
-        return false;
-      }
-      bar.hint = 'The class calendar is not on screen yet. Open your class, then tap Use this class.';
+/** The part of the address that names the application, such as "#ATTN-create". */
+const application = () => {
+  const url = settings().portalUrl;
+  return url.includes('#') ? url.slice(url.indexOf('#')) : '';
+};
+
+/**
+ * Shows SAP's page until it has what is wanted, then puts it away by itself.
+ * Null when the teacher closes it first.
+ */
+async function watch(bar: Bar, wanted: (s: PageState) => boolean): Promise<PageState | null> {
+  let closed = false;
+  const shown = view.show(bar).finally(() => (closed = true));
+  // A failure is passed on below; this only stops it counting as unhandled meanwhile.
+  shown.catch(() => {});
+  let state: PageState | null = null;
+  const there = () => ready(state) && wanted(state!);
+  let home = 0;
+  let launches = 0;
+  for (let steady = 0; !closed && steady < 2;) {
+    await pause(1000);
+    state = await look();
+    steady = there() ? steady + 1 : 0;
+    // SAP often lands on its home page after signing in. Open attendance from there.
+    home = state?.page === 'home' && !state.loading ? home + 1 : 0;
+    if (!closed && launches < 3 && home >= (launches ? 8 : 2)) {
+      await sap()
+        .launch(application(), launches > 0)
+        .catch(() => {});
+      launches++;
+      home = 0;
     }
+  }
+  if (!closed) await view.hide();
+  await shown;
+  // The teacher may close the page just as what is wanted arrives.
+  if (!there()) state = await look();
+  return there() ? state : null;
+}
+
+/**
+ * Starts SAP again and shows its sign-in page. The app takes over by itself when
+ * the class list or a calendar appears, and goes on to the wanted class, or the
+ * one that was open before. False when the teacher closes the page first.
+ */
+export async function connect(wanted?: string): Promise<boolean> {
+  const previous = wanted ?? att.course?.key;
+  abandon();
+  change({ busy: att.connected ? 'Starting SAP again' : '', problem: '', opening: '' });
+  const found = await queue(async () => {
+    await release();
+    change({ connected: false, busy: '' });
+    await view.open(settings().portalUrl);
+    const state = await watch(
+      { title: 'University', hint: 'Sign in if asked. The app takes over when it reaches your classes.', secondary: 'Close' },
+      () => true,
+    );
+    if (!state) return null;
+    // A list read from the earlier page may be for another sign-in.
+    if (state.page === 'select') change({ choosing: false });
+    adopt(state);
+    change({ connected: true, stale: false, generation: att.generation + 1 });
+    return state;
   }).catch(failed);
-  if (ok) refresh();
-  return ok;
+  if (!found) return false;
+  if (found.page === 'attendance') {
+    change({ choosing: false });
+    refresh();
+  } else if (previous && found.events.some((e) => e.key === previous)) {
+    // Back to the class that was open before.
+    change({ choosing: true });
+    openCourse(previous).catch((e: PortalError) => {
+      if (e.trouble !== 'cancelled') change({ problem: explain(e) });
+    });
+  } else change({ course: null, days: {}, months: [] });
+  return true;
+}
+
+/** What to tell the teacher about a failure. */
+export function explain(error: PortalError): string {
+  // A failed save already says where the words came from.
+  if (error.trouble !== 'sap' || error.saved !== 'no') return error.message;
+  const held = /is maintaining/i.test(error.message)
+    ? ' SAP holds a class for whoever opened it. If it is open on a computer, close it there. A session that was not signed out can also hold it for a while, so wait a few minutes and try again.'
+    : '';
+  return `SAP says: “${error.message.replace(/\.$/, '')}”.${held}`;
+}
+
+/** Opens a class from SAP's list. */
+export async function openCourse(key: string): Promise<void> {
+  if (att.opening) return;
+  change({ opening: key, problem: '' });
+  try {
+    await queue(async () => {
+      mustBeFresh();
+      adopt(await sap().openCourse(key));
+    }).catch(failed);
+  } catch (e) {
+    // The list may have changed, or SAP may have left the earlier class.
+    const state = await look();
+    if (state?.page === 'select') adopt(state);
+    change({ opening: '' });
+    throw e;
+  }
+  change({ opening: '', choosing: false });
+  refresh();
+}
+
+/** Shows the list of classes, fetching it from SAP if the app does not have it. */
+export async function chooseClass(): Promise<void> {
+  change({ choosing: true, problem: '' });
+  if (att.events.length) return;
+  await background('Getting your classes', async () => {
+    const state = await sap().calendarOrList();
+    return state.page === 'select' ? state : sap().leaveCourse();
+  });
+}
+
+export const keepClass = () => change({ choosing: false, problem: '' });
+
+/** For when the app cannot do a step itself: the teacher does it on SAP's page. */
+export function chooseOnSap(): Promise<boolean> {
+  return queue(async () => {
+    mustBeFresh();
+    const before = await look();
+    const open = before?.page === 'attendance' ? courseKey(before) : '';
+    // Another class counts, and so does the same one opened again from the list.
+    let moved = !open;
+    const state = await watch(
+      {
+        title: 'Choose on SAP',
+        hint: 'Open your class here and tap Continue. The app takes over when its calendar appears.',
+        secondary: 'Close',
+      },
+      (s) => {
+        if (s.page !== 'attendance') moved = true;
+        return s.page === 'attendance' && (moved || courseKey(s) !== open);
+      },
+    );
+    if (!state) {
+      const now = await look();
+      if (now?.page === 'login') change({ connected: false });
+      else if (ready(now)) adopt(now!);
+      return false;
+    }
+    adopt(state);
+    change({ choosing: false });
+    return true;
+  })
+    .catch(failed)
+    .then((ok) => {
+      if (ok) refresh();
+      return ok;
+    });
 }
 
 /** The real SAP page, as it stands. */
@@ -231,14 +350,14 @@ async function background(busy: string, job: () => Promise<PageState>) {
 /** Reads the calendar again, making sure last month is included for classes still to mark. */
 function refresh() {
   return background('Reading your calendar', async () => {
-    const state = await sap().settle((s) => !!s.days.length, 'the calendar');
+    const state = await sap().calendar();
     adopt(state);
     const last = monthBefore(new Date());
     return wholeMonths(state.days).includes(last) ? state : sap().showMonth(last);
   });
 }
 
-export const loadMonth = (month: string) => background('Getting that month', () => sap().showMonth(month));
+export const loadMonth = (month: string) => background('Getting that month', () => sap().showMonth(month, att.course?.key));
 
 const mustBeFresh = () => {
   if (att.stale) throw new PortalError('page', 'Start SAP again before going on. Its page may hold marks that were not saved.');
@@ -247,7 +366,7 @@ const mustBeFresh = () => {
 export function loadClass(date: string, course: string): Promise<ClassView> {
   return queue(async () => {
     mustBeFresh();
-    const { state, klass } = await sap().openDate(date);
+    const { state, klass } = await sap().openDate(date, course);
     adopt(state);
     if (courseKey(state) !== course)
       throw new PortalError('changed', 'SAP is showing another class. Go back and pick the date again.');
@@ -278,6 +397,8 @@ export async function reviewOnSap(): Promise<boolean> {
 /** Forgets the university session and everything read from it. */
 export async function signOut() {
   abandon();
+  change({ busy: 'Signing out', opening: '' });
+  await release();
   log = [];
   att = { ...empty(), generation: att.generation + 1 };
   redraw();
@@ -287,15 +408,21 @@ export async function signOut() {
 /** For sending to whoever looks after the app. Holds no student details. */
 export async function report(error?: PortalError): Promise<string> {
   const s = await look();
+  const outline = await sap()
+    .outline()
+    .catch(() => []);
+  // SAP's own messages may name a student, so those about a save are left out.
+  // Those from opening a class are kept, without their numbers.
+  const said = error?.trouble !== 'sap' ? error?.message : error.saved === 'no' ? error.message.replace(/\d+/g, '#') : '';
   return [
     'Quiz Checker attendance report',
     navigator.userAgent,
-    // SAP's own messages may name a student, so they are left out.
-    error ? `Problem: ${error.trouble}, saved ${error.saved}. ${error.trouble === 'sap' ? '' : error.message}` : '',
+    error ? `Problem: ${error.trouble}, saved ${error.saved}. ${said}` : '',
     s
-      ? `Page ${s.page}, calendar days ${s.days.length}, class rows ${s.klass?.rows.length ?? 'none'}, loading ${s.loading}, ` +
+      ? `Page ${s.page}, classes ${s.events.length}, calendar days ${s.days.length}, class rows ${s.klass?.rows.length ?? 'none'}, loading ${s.loading}, ` +
         `requests ${s.pending}, question ${s.dialog}, layout ${s.problem || 'as expected'}, load ${s.failed || 'fine'}`
       : 'The page could not be read.',
+    ...outline,
     ...(portal?.log ?? log),
   ]
     .filter(Boolean)

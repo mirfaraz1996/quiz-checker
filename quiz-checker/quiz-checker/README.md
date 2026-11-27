@@ -125,24 +125,30 @@ may look free when they are not. Reminders do not know about holidays: turn them
 
 ## Part 6. Mark attendance
 
-This works with the SAP "attendance" page that has a calendar of classes and an **Absence Reason** list for each student.
-The app shows that real page inside itself, then reads it and presses its buttons for you.
+This works with SAP's **Mark Attendance** page: a table of your classes, then a calendar and an **Absence Reason** list
+for each student. The app shows that real page inside itself, then reads it and presses its buttons for you.
 
 1. Open **Attendance** at the top. Paste the address of your attendance page (copy it from the browser on your computer
    and send it to your phone). This is asked once.
-2. Press **Open sign-in page**, sign in on the university's page, and choose your class there. The app takes over when
-   the calendar appears. The page is shown small, as on a computer: pinch to zoom.
-3. Tap a red date, or a class under **To mark**. Everyone starts as SAP has them. Tap the students who are absent.
-4. Press **Save**, check the list, leave **Attendance completed** on or turn it off, then **Save to SAP**.
-5. With **Check on SAP before saving** on (the default), SAP's page appears with your marks entered but not saved. Look,
+2. Press **Open sign-in page** and sign in on the university's page. If SAP lands on its home page, the app opens Mark
+   Attendance from there. The page is shown small, as on a computer: pinch to zoom.
+3. **Choose a class** from the app's list. The app selects it in SAP and presses Continue. This can take a while.
+4. Tap a red date, or a class under **To mark**. Everyone starts as SAP has them. Tap the students who are absent.
+5. Press **Save**, check the list, leave **Attendance completed** on or turn it off, then **Save to SAP**.
+6. With **Check on SAP before saving** on (the default), SAP's page appears with your marks entered but not saved. Look,
    then press **Save** in the bar at the top. Do not use SAP's own Save button here.
 
 The app says **Saved and checked in SAP** only after SAP shows its own "Data Saved Successfully" message and the marks
 read back as you chose them. Anything else is reported as not saved or not confirmed.
 
-- **The first few times, check the class on your computer as well.** This was built from a recording of one SAP system
+- **The first few times, check the class on your computer as well.** This was built from recordings of one SAP system
   and tested against a stand-in, not against the live server.
 - To use another class, tap the class name at the top. **Reload SAP** fetches changes made elsewhere.
+- **"User ... is maintaining the attendance"** is SAP holding the class for whoever opened it. Close it on the computer
+  before marking on the phone, and sign out in the app before going back to the computer. A session that was not signed
+  out can hold the class until SAP ends it.
+- If the app cannot do a step, use **Choose on SAP** and do it on SAP's page. The app takes over when the calendar shows.
+- For another year or session, use **Choose on the SAP page**.
 - You sign in again after the app has been closed. Your password is typed into the university's page and is not stored by
   the app. Student names and numbers are never saved on the phone or included in backups or reports.
 - If something fails, press **Share a report** and send that text with a description of what was on screen.

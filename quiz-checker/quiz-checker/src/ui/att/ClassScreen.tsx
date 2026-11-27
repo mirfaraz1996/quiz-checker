@@ -1,6 +1,6 @@
 /** One class: tap the absent students, check, and save to SAP. */
 import { useEffect, useState } from 'preact/hooks';
-import { att, loadClass, reviewOnSap, saveClass } from '../../att/session';
+import { att, explain, loadClass, reviewOnSap, saveClass } from '../../att/session';
 import type { ClassView, PortalError, Row, SaveHooks, SaveRequest } from '../../att/portal';
 import { haptic } from '../../device';
 import { settings } from '../../store';
@@ -43,7 +43,14 @@ function Saving({ at, done, total }: { at: Step; done: number; total: number }) 
 function StudentRow({ row, absent, onTap }: { row: Row; absent: boolean; onTap?: () => void }) {
   const total = /^\d+$/.test(row.total) ? `, ${plural(+row.total, 'absence')}` : '';
   return (
-    <button class={`row ${absent ? 'off' : ''}`} role="switch" aria-checked={absent} aria-label={`${row.name} absent`} disabled={!onTap} onClick={onTap}>
+    <button
+      class={`row ${absent ? 'off' : ''}`}
+      role="switch"
+      aria-checked={absent}
+      aria-label={`${row.name} absent`}
+      disabled={!onTap}
+      onClick={onTap}
+    >
       <Avatar name={row.name} size={38} />
       <span class="row-main">
         <span>{row.name}</span>
@@ -153,7 +160,7 @@ export function ClassScreen({ date }: { date: string }) {
     const restart = att.stale || !att.connected;
     openSheet(unknown ? 'Not confirmed by SAP' : 'Not saved', (close) => (
       <>
-        <p class="muted">{e.message}</p>
+        <p class="muted">{explain(e)}</p>
         <p class="muted">
           {unknown
             ? 'Save was pressed, but SAP did not confirm it. Start SAP again and open this class to see what was saved.'
@@ -243,7 +250,10 @@ export function ClassScreen({ date }: { date: string }) {
 
   const leave = async () => {
     const unsaved = klass ? changed.length : Object.keys(choices).length;
-    if (!unsaved || (await confirmSheet('Leave without saving?', 'Your changes to this class have not been saved to SAP.', 'Discard changes')))
+    if (
+      !unsaved ||
+      (await confirmSheet('Leave without saving?', 'Your changes to this class have not been saved to SAP.', 'Discard changes'))
+    )
       nav.back();
   };
 
@@ -269,7 +279,11 @@ export function ClassScreen({ date }: { date: string }) {
         <Empty
           icon="calendar"
           title={att.stale ? 'Start SAP again' : 'Sign in again'}
-          text={Object.keys(choices).length ? 'The marks you chose here are kept while this screen is open.' : 'SAP is needed to read this class.'}
+          text={
+            Object.keys(choices).length
+              ? 'The marks you chose here are kept while this screen is open.'
+              : 'SAP is needed to read this class.'
+          }
         >
           <button class="btn primary" onClick={signIn}>
             {att.stale ? 'Start SAP again' : 'Open sign-in page'}
@@ -279,7 +293,7 @@ export function ClassScreen({ date }: { date: string }) {
           </button>
         </Empty>
       ) : error ? (
-        <Empty icon="alert" title="Could not open this class" text={error.message}>
+        <Empty icon="alert" title="Could not open this class" text={explain(error)}>
           <button class="btn primary" onClick={() => setAttempt((n) => n + 1)}>
             Try again
           </button>

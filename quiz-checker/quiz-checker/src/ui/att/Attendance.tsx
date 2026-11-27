@@ -1,7 +1,7 @@
-/** The first screen of attendance: sign in, then the class calendar. */
+/** The first screen of attendance: sign in, choose a class, then its calendar. */
 import { useEffect, useState } from 'preact/hooks';
 import { attendanceAvailable } from '../../att/native';
-import { att, connect, loadMonth, signOut } from '../../att/session';
+import { att, connect, explain, keepClass, loadMonth, openCourse, signOut } from '../../att/session';
 import type { PortalError } from '../../att/portal';
 import { haptic } from '../../device';
 import { setSetting, settings } from '../../store';
@@ -11,17 +11,22 @@ import { confirmSheet, showToast } from '../overlay';
 import { Empty, Field, Screen, Toggle } from '../parts';
 import { plural } from '../queries';
 import { today } from '../theme';
-import { dayName, longDay, lookAtSap, pickClass, shareReport, signIn } from './common';
+import { dayName, longDay, lookAtSap, pickClass, pickOnSap, shareReport, signIn, startAgainFor } from './common';
 
 export function Attendance() {
   if (!attendanceAvailable)
     return (
       <Screen root title="Attendance">
-        <Empty icon="calendar" title="Open this on your iPhone" text="Attendance works in the installed app, which can hold your university’s page." />
+        <Empty
+          icon="calendar"
+          title="Open this on your iPhone"
+          text="Attendance works in the installed app, which can hold your university’s page."
+        />
       </Screen>
     );
   if (!settings().portalUrl) return <Address />;
-  if (!att.connected || att.stale || !att.course) return <SignIn />;
+  if (!att.connected || att.stale) return <SignIn />;
+  if (att.choosing || !att.course) return <CourseList />;
   return <Classes />;
 }
 
@@ -47,7 +52,11 @@ function Address() {
   };
   return (
     <Screen root title="Attendance">
-      <Empty icon="calendar" title="Add your attendance page" text="Copy the address of the page where you mark attendance and paste it here. You only do this once." />
+      <Empty
+        icon="calendar"
+        title="Add your attendance page"
+        text="Copy the address of the page where you mark attendance and paste it here. You only do this once."
+      />
       <form
         noValidate
         onSubmit={(e) => {
@@ -109,8 +118,8 @@ function SignIn() {
         </button>
       </Empty>
       {missed && (
-        <div class="notice" role="alert">
-          {missed.error?.message ?? 'The app did not see a class calendar. If it was on screen, send a report.'}
+        <div class="notice trouble" role="alert">
+          {missed.error ? explain(missed.error) : 'The app did not reach your class list. If it was on screen, send a report.'}
           <div>
             <button onClick={() => shareReport(missed.error)}>Share a report</button>
           </div>
@@ -136,6 +145,119 @@ function ago(then: number) {
   return `at ${new Date(then).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
+function LinkRow({ icon, label, detail, run }: { icon: IconName; label: string; detail?: string; run: () => void }) {
+  return (
+    <button class="row" onClick={() => (haptic(), run())}>
+      <Icon name={icon} />
+      <span class="row-main">
+        <span>{label}</span>
+        {detail && <small>{detail}</small>}
+      </span>
+      <Icon name="next" size={16} />
+    </button>
+  );
+}
+
+function SignOut() {
+  return (
+    <>
+      <button
+        class="btn plain"
+        disabled={att.busy === 'Signing out'}
+        onClick={async () => {
+          if (await confirmSheet('Sign out?', 'You will sign in again the next time you open attendance.', 'Sign out')) {
+            await signOut();
+            showToast('Signed out');
+          }
+        }}
+      >
+        {att.busy === 'Signing out' ? 'Signing out' : 'Sign out of the university'}
+      </button>
+      <p class="hint center">Student names are read from SAP when needed and are not saved on this phone.</p>
+    </>
+  );
+}
+
+/** SAP's list of classes. Choosing one selects it there and presses Continue. */
+function CourseList() {
+  const [failed, setFailed] = useState<{ key: string; error: PortalError } | null>(null);
+  const open = async (key: string) => {
+    haptic('bump');
+    // Choosing the class that is already open needs nothing from SAP.
+    if (key === att.course?.key && !failed && !att.problem) return keepClass();
+    setFailed(null);
+    try {
+      await openCourse(key);
+      haptic('success');
+    } catch (e) {
+      const error = e as PortalError;
+      if (error.trouble === 'cancelled') return;
+      haptic('warning');
+      setFailed({ key, error });
+    }
+  };
+  const problem = failed ? explain(failed.error) : att.problem;
+
+  return (
+    <Screen root title="Attendance">
+      <h2 class="heading">Choose a class</h2>
+      {att.term && <p class="term">{att.term}</p>}
+      {problem && !att.opening && (
+        <div class="notice trouble" role="alert">
+          {problem}
+          <div>
+            {failed && <button onClick={() => open(failed.key)}>Try again</button>}
+            <button onClick={pickOnSap}>Choose on SAP</button>
+            <button onClick={() => startAgainFor(failed?.key)}>Start SAP again</button>
+            <button onClick={() => shareReport(failed?.error)}>Share a report</button>
+          </div>
+        </div>
+      )}
+      {att.events.length ? (
+        <div class="group courses">
+          {att.events.map((event) => (
+            <button
+              key={event.key}
+              class={`row ${att.opening === event.key ? 'busy' : ''}`}
+              disabled={!!att.opening || !!att.busy}
+              aria-busy={att.opening === event.key}
+              onClick={() => open(event.key)}
+            >
+              <span class="row-main">
+                <span class="wrap">{event.title}</span>
+                <small>{event.code}</small>
+              </span>
+              {att.opening === event.key ? <i class="spinner" /> : <Icon name="next" size={16} />}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div class="opening" role="status">
+          {att.busy ? <i /> : null}
+          <p>{att.busy || 'The class list has not been read from SAP.'}</p>
+        </div>
+      )}
+      <p class="hint center" role="status">
+        {att.opening
+          ? 'Opening the class in SAP. This can take a while.'
+          : att.moreEvents
+            ? 'SAP has more classes than are shown here. Use the SAP page for the others.'
+            : ''}
+      </p>
+      {att.course && !att.opening && (
+        <button class="btn" onClick={() => (haptic(), keepClass())}>
+          Back to {att.course.title}
+        </button>
+      )}
+      <div class="group">
+        <LinkRow icon="file" label="Choose on the SAP page" detail="For another year or session" run={pickOnSap} />
+        <LinkRow icon="help" label="Share a report" run={() => shareReport(failed?.error)} />
+      </div>
+      <SignOut />
+    </Screen>
+  );
+}
+
 function Classes() {
   const nav = useNav();
   const course = att.course!;
@@ -153,14 +275,6 @@ function Classes() {
     haptic();
     nav.open({ name: 'class', date });
   };
-  const row = (icon: IconName, label: string, run: () => void) => (
-    <button class="row" onClick={() => (haptic(), run())}>
-      <Icon name={icon} />
-      <span class="row-main">{label}</span>
-      <Icon name="next" size={16} />
-    </button>
-  );
-
   return (
     <Screen root title="Attendance">
       <button class="row course" aria-label={`${course.title}. Choose another class`} onClick={() => (haptic(), pickClass())}>
@@ -177,7 +291,7 @@ function Classes() {
         </button>
       </p>
       {att.problem && (
-        <div class="notice" role="alert">
+        <div class="notice trouble" role="alert">
           {att.problem}
           <div>
             <button onClick={lookAtSap}>Look at the SAP page</button>
@@ -208,41 +322,35 @@ function Classes() {
           </p>
         )
       )}
-      <Calendar open={open} />
+      <Calendar key={course.key} course={course.key} open={open} />
       <div class="group">
-        {row('file', 'Look at the SAP page', lookAtSap)}
+        <LinkRow icon="file" label="Look at the SAP page" run={lookAtSap} />
         <div class="row static">
           <span class="row-main">
             <span>Check on SAP before saving</span>
             <small>Shows SAP’s page for a last look</small>
           </span>
-          <Toggle label="Check on SAP before saving" checked={settings().checkOnSap} onChange={(checkOnSap) => setSetting({ checkOnSap })} />
+          <Toggle
+            label="Check on SAP before saving"
+            checked={settings().checkOnSap}
+            onChange={(checkOnSap) => setSetting({ checkOnSap })}
+          />
         </div>
-        {row('help', 'Share a report', () => shareReport())}
+        <LinkRow icon="help" label="Share a report" run={() => shareReport()} />
       </div>
-      <button
-        class="btn plain"
-        onClick={async () => {
-          if (await confirmSheet('Sign out?', 'You will sign in again the next time you open attendance.', 'Sign out')) {
-            await signOut();
-            showToast('Signed out');
-          }
-        }}
-      >
-        Sign out of the university
-      </button>
-      <p class="hint center">Student names are read from SAP when needed and are not saved on this phone.</p>
+      <SignOut />
     </Screen>
   );
 }
 
 const monthName = (year: number, month: number) => `${year}-${String(month + 1).padStart(2, '0')}`;
-let shownMonth = '';
+/** The month last looked at, so that coming back from a class stays on it. */
+let lastShown = { course: '', month: '' };
 
-function Calendar({ open }: { open: (date: string) => void }) {
+function Calendar({ course, open }: { course: string; open: (date: string) => void }) {
   const now = today();
-  const [month, setMonth] = useState(() => shownMonth || now.slice(0, 7));
-  shownMonth = month;
+  const [month, setMonth] = useState(() => (lastShown.course === course ? lastShown.month : now.slice(0, 7)));
+  lastShown = { course, month };
   const year = +month.slice(0, 4);
   const index = +month.slice(5, 7) - 1;
   const first = new Date(year, index, 1);

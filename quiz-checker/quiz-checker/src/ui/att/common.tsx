@@ -1,5 +1,5 @@
 // Things both attendance screens do.
-import { chooseClass, connect, report, showSap } from '../../att/session';
+import { chooseClass, chooseOnSap, connect, report, showSap } from '../../att/session';
 import type { PortalError } from '../../att/portal';
 import { shareText } from '../../share';
 import { showToast } from '../overlay';
@@ -16,7 +16,9 @@ async function attempt(job: Promise<unknown>) {
 
 export const lookAtSap = () => attempt(showSap());
 export const pickClass = () => attempt(chooseClass());
+export const pickOnSap = () => attempt(chooseOnSap());
 export const signIn = () => attempt(connect());
+export const startAgainFor = (course?: string) => attempt(connect(course));
 
 export async function shareReport(error?: PortalError) {
   try {

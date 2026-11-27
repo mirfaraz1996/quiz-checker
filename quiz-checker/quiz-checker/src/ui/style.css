@@ -768,8 +768,9 @@ label.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; point
 .row.course .row-main > span { font-size: 18px; font-weight: 700; }
 .sync { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 34px; margin: 8px 4px 0; color: var(--muted); font-size: 13px; }
 .sync button { flex: none; min-height: 34px; padding: 0 4px; color: var(--accent-text); font-weight: 650; }
-.notice { margin: 12px 0 0; padding: 12px 14px; border-radius: 16px; background: var(--bad-bg); font-size: 14px; line-height: 1.45; }
-.notice button { min-height: 34px; margin-right: 16px; color: var(--accent-text); font-weight: 650; }
+.notice.trouble { display: block; margin: 12px 0; border-radius: 16px; background: var(--bad-bg); color: inherit; font-weight: 500; line-height: 1.45; }
+.notice.trouble div { display: flex; flex-wrap: wrap; column-gap: 18px; margin-top: 6px; }
+.notice.trouble button { min-height: 38px; color: var(--accent-text); font-weight: 650; }
 .mark-pill { flex: none; padding: 6px 14px; border-radius: 14px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; }
 .allset { display: flex; align-items: center; gap: 8px; margin: 14px 4px; color: var(--good); font-weight: 600; }
 .cal { margin: 14px 0; padding: 10px 10px 12px; border-radius: 20px; background: var(--card); box-shadow: var(--shadow); }
@@ -807,6 +808,11 @@ label.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; point
 .saving li.now { color: var(--text); font-weight: 650; }
 .saving li.now span { border-color: var(--accent); border-top-color: transparent; animation: spin 0.8s linear infinite; }
 .opening { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 90px; color: var(--muted); }
+.term { margin: 0 2px; color: var(--muted); font-size: 13px; }
+.courses .row { min-height: 66px; }
+.courses .row:disabled { opacity: 0.45; }
+.courses .row.busy:disabled { opacity: 1; background: var(--fill); }
+.spinner { flex: none; width: 20px; height: 20px; border-radius: 10px; border: 3px solid var(--fill-strong); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 .opening i { width: 30px; height: 30px; border-radius: 15px; border: 3px solid var(--fill-strong); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .address { display: block; width: 100%; margin-top: 18px; text-align: left; }
