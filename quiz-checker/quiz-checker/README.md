@@ -2,13 +2,16 @@
 
 Scan a filled answer key, scan the stack of student sheets, and get marks by section and quiz.
 Import a teachers' timetable PDF to see your classes, a countdown to the next one, and who is free.
-Everything runs on the phone. No server, no account, no AI subscription.
+Mark attendance on your university's SAP page with a phone-sized screen.
+Marking and the timetable run entirely on the phone. Attendance talks only to your university. No account with anyone else,
+no AI subscription.
 
 - **Part 1:** put the app on GitHub (once)
 - **Part 2:** build it (about 10 minutes, on GitHub's Mac)
 - **Part 3:** install it on your iPhone
 - **Part 4:** mark a quiz
 - **Part 5:** use the timetable
+- **Part 6:** mark attendance
 
 ## Part 1. Put the code on GitHub
 
@@ -38,6 +41,9 @@ for a fix.
 
 Upload the changed files into the same folders on GitHub, wait for the build, and install the new `.ipa` with the same
 Apple ID **over** the old app. Your classes, marks and timetable stay.
+
+Upload whole folders so that new ones arrive too. To check which version is installed, open **Marking > Settings** and
+look at the bottom of the screen.
 
 ## Part 3. Install on your iPhone
 
@@ -98,7 +104,7 @@ made-up classes to explore, and removes them again.
 
 ## Part 5. Use the timetable
 
-Switch between **Marking** and **Timetable** at the top of the screen.
+Switch between **Marking**, **Timetable** and **Attendance** at the top of the screen.
 
 1. On **Today**, press **Import a PDF** and choose the timetable (Files, iCloud Drive or a download). Then pick your
    name, or your class if you are a student.
@@ -117,6 +123,30 @@ room layouts, are not read.
 "Free" only means no lesson in the files you imported. People and rooms used by departments that are not in those files
 may look free when they are not. Reminders do not know about holidays: turn them off during breaks.
 
+## Part 6. Mark attendance
+
+This works with the SAP "attendance" page that has a calendar of classes and an **Absence Reason** list for each student.
+The app shows that real page inside itself, then reads it and presses its buttons for you.
+
+1. Open **Attendance** at the top. Paste the address of your attendance page (copy it from the browser on your computer
+   and send it to your phone). This is asked once.
+2. Press **Open sign-in page**, sign in on the university's page, and choose your class there. The app takes over when
+   the calendar appears. The page is shown small, as on a computer: pinch to zoom.
+3. Tap a red date, or a class under **To mark**. Everyone starts as SAP has them. Tap the students who are absent.
+4. Press **Save**, check the list, leave **Attendance completed** on or turn it off, then **Save to SAP**.
+5. With **Check on SAP before saving** on (the default), SAP's page appears with your marks entered but not saved. Look,
+   then press **Save** in the bar at the top. Do not use SAP's own Save button here.
+
+The app says **Saved and checked in SAP** only after SAP shows its own "Data Saved Successfully" message and the marks
+read back as you chose them. Anything else is reported as not saved or not confirmed.
+
+- **The first few times, check the class on your computer as well.** This was built from a recording of one SAP system
+  and tested against a stand-in, not against the live server.
+- To use another class, tap the class name at the top. **Reload SAP** fetches changes made elsewhere.
+- You sign in again after the app has been closed. Your password is typed into the university's page and is not stored by
+  the app. Student names and numbers are never saved on the phone or included in backups or reports.
+- If something fails, press **Share a report** and send that text with a description of what was on screen.
+
 ## For developers
 
 ```
@@ -129,4 +159,6 @@ npm run dev     # screens in a desktop browser (no camera or text recognition th
 - `src/core/timetable*.ts` reads the timetable layout and answers questions about it; `src/tt` loads PDFs (pdf.js) and
   schedules reminders.
 - `plugins/sheet-scanner` is the Swift code (Apple document camera and Vision text recognition).
+- `src/att` drives the SAP page: `driver.js` runs inside it, `portal.ts` does the steps and checks, `session.ts` holds
+  what is on screen. `plugins/portal-view` is the Swift code for the second web view.
 - `training/train.py` retrains the letter model on EMNIST Letters (Cohen, Afshar, Tapson, van Schaik, 2017).

@@ -21,6 +21,8 @@ export const DEFAULTS: Settings = {
   marksPerQuestion: 1,
   partBMax: 15,
   module: 'marking',
+  portalUrl: '',
+  checkOnSap: true,
 };
 
 export const settings = (): Settings => ({ ...DEFAULTS, ...db.settings });

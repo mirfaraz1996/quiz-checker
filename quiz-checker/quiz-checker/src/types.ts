@@ -70,8 +70,12 @@ export interface Settings {
   options: number;
   marksPerQuestion: number;
   partBMax: number;
-  /** Which half of the app was last open. */
-  module: 'marking' | 'timetable';
+  /** Which part of the app was last open. */
+  module: 'marking' | 'timetable' | 'attendance';
+  /** The address of the university's attendance page, as pasted by the teacher. */
+  portalUrl: string;
+  /** Show SAP's page for a last look before Save is pressed there. */
+  checkOnSap: boolean;
 }
 
 export interface Database {

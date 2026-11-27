@@ -12,9 +12,12 @@ import { Find } from './tt/Find';
 import { Browse, WhoScreen } from './tt/Browse';
 import { Clashes, Manage } from './tt/Manage';
 import { Meet } from './tt/Meet';
+import { Attendance } from './att/Attendance';
+import { ClassScreen } from './att/ClassScreen';
+import { att } from '../att/session';
 import { drag } from './gestures';
 import { Icon, type IconName } from './icons';
-import { moduleOf, NavContext, type Module, type Nav, type Route, type Tab } from './nav';
+import { FIRST_TAB, moduleOf, NavContext, type Module, type Nav, type Route, type Tab } from './nav';
 import { closeAllSheets, Overlays } from './overlay';
 import { Home } from './Home';
 import { Classes } from './Classes';
@@ -53,8 +56,10 @@ const TABS: Record<Module, TabItem[]> = {
     { tab: 'browse', label: 'Browse', icon: 'list' },
     { tab: 'manage', label: 'Manage', icon: 'gear' },
   ],
+  // Attendance is one screen and the classes opened from it.
+  attendance: [],
 };
-const ALL_TABS: Tab[] = ['home', 'classes', 'reports', 'settings', 'today', 'week', 'find', 'browse', 'manage'];
+const ALL_TABS: Tab[] = ['home', 'classes', 'reports', 'settings', 'today', 'week', 'find', 'browse', 'manage', 'attendance'];
 
 let nextKey = 20;
 const root = (tab: Tab, key: number): Entry => ({ key, route: { name: tab } });
@@ -96,6 +101,10 @@ function view(route: Route) {
       return <Meet initial={route.whos} />;
     case 'clashes':
       return <Clashes />;
+    case 'attendance':
+      return <Attendance />;
+    case 'class':
+      return <ClassScreen date={route.date} />;
   }
 }
 
@@ -120,9 +129,9 @@ export function App() {
     return () => document.removeEventListener('focusout', reset);
   }, []);
 
-  const [tab, showTab] = useState<Tab>(() => (settings().module === 'timetable' ? 'today' : 'home'));
-  // Where each half of the app was left.
-  const lastTab = useRef<Record<Module, Tab>>({ marking: 'home', timetable: 'today' });
+  const [tab, showTab] = useState<Tab>(() => FIRST_TAB[settings().module]);
+  // Where each part of the app was left.
+  const lastTab = useRef<Record<Module, Tab>>({ ...FIRST_TAB });
   lastTab.current[moduleOf(tab)] = tab;
   const setTab = (to: Tab) => {
     showTab(to);
@@ -180,8 +189,9 @@ export function App() {
     start: (e) => {
       const box = frame.current!.getBoundingClientRect();
       const { stack } = current.current;
-      // The key screen asks before leaving, so it only closes through its Back button.
-      if (stack.length < 2 || stack[stack.length - 1].route.name === 'key' || e.clientX - box.left > 26) return false;
+      // These screens ask before leaving, so they only close through their Back button.
+      const asks = ['key', 'class'].includes(stack[stack.length - 1].route.name);
+      if (stack.length < 2 || asks || e.clientX - box.left > 26) return false;
       e.stopPropagation();
     },
     move: (dx) => {
@@ -215,6 +225,8 @@ export function App() {
       if (route.name === 'quiz' || route.name === 'key') return db.quizzes.some((x) => x.id === route.id);
       if (route.name === 'meet' || route.name === 'clashes') return !!db.timetable;
       if (route.name === 'who') return !!db.timetable && inTimetable(db.timetable, route.who);
+      // Gone after signing out of the university.
+      if (route.name === 'class') return !!att.course;
       return true;
     };
     if (Object.values(stacks).every((list) => list.every(exists))) return;
@@ -266,7 +278,7 @@ export function App() {
 
   return (
     <NavContext.Provider value={nav}>
-      <div class={`app ${immersive ? 'immersive' : ''}`} data-theme={dark ? 'dark' : 'light'} data-accent={s.accent} ref={frame}>
+      <div class={`app ${immersive ? 'immersive' : ''} ${module === 'attendance' ? 'no-tabs' : ''}`} data-theme={dark ? 'dark' : 'light'} data-accent={s.accent} ref={frame}>
         <div class="views" onPointerDownCapture={swipeBack.onPointerDown}>
           {ALL_TABS.filter((t) => visited.current.has(t)).map((t) => {
             const entries = leaving?.tab === t ? [...stacks[t], leaving.entry] : stacks[t];

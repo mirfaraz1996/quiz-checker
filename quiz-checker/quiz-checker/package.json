@@ -1,6 +1,6 @@
 {
   "name": "quiz-checker",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/share": "^8.0.3",
     "pdfjs-dist": "3.11.174",
+    "portal-view": "file:plugins/portal-view",
     "preact": "^10.29.8",
     "sheet-scanner": "file:plugins/sheet-scanner"
   },

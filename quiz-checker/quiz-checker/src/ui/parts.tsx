@@ -47,16 +47,19 @@ export function Screen(props: {
   );
 }
 
-/** The switch at the top of every first screen, between the two halves of the app. */
+const MODULES = { marking: 'Marking', timetable: 'Timetable', attendance: 'Attendance' } as const;
+
+/** The switch at the top of every first screen, between the parts of the app. */
 function ModuleSwitch() {
   const nav = useNav();
   const current = settings().module;
+  const names = Object.keys(MODULES) as (keyof typeof MODULES)[];
   return (
     <div class="modules" role="tablist" aria-label="Part of the app">
-      <span class="thumb" style={{ transform: `translateX(${current === 'timetable' ? 100 : 0}%)` }} />
-      {(['marking', 'timetable'] as const).map((m) => (
+      <span class="thumb" style={{ transform: `translateX(${names.indexOf(current) * 100}%)` }} />
+      {names.map((m) => (
         <button key={m} role="tab" aria-selected={m === current} onClick={() => (haptic(), nav.module(m))}>
-          {m === 'marking' ? 'Marking' : 'Timetable'}
+          {MODULES[m]}
         </button>
       ))}
     </div>

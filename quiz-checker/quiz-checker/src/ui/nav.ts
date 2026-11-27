@@ -2,11 +2,16 @@ import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import type { Who } from '../core/timetable';
 
-export type Module = 'marking' | 'timetable';
-export type Tab = 'home' | 'classes' | 'reports' | 'settings' | 'today' | 'week' | 'find' | 'browse' | 'manage';
+export type Module = 'marking' | 'timetable' | 'attendance';
+export type Tab = 'home' | 'classes' | 'reports' | 'settings' | 'today' | 'week' | 'find' | 'browse' | 'manage' | 'attendance';
 
 export const moduleOf = (tab: Tab): Module =>
-  tab === 'home' || tab === 'classes' || tab === 'reports' || tab === 'settings' ? 'marking' : 'timetable';
+  tab === 'attendance' ? 'attendance'
+  : tab === 'home' || tab === 'classes' || tab === 'reports' || tab === 'settings' ? 'marking'
+  : 'timetable';
+
+/** The screen each part of the app starts on. */
+export const FIRST_TAB: Record<Module, Tab> = { marking: 'home', timetable: 'today', attendance: 'attendance' };
 
 export type Route =
   | { name: Tab }
@@ -17,14 +22,15 @@ export type Route =
   | { name: 'student'; id: string; roll: string; student: string }
   | { name: 'who'; who: Who }
   | { name: 'meet'; whos: Who[] }
-  | { name: 'clashes' };
+  | { name: 'clashes' }
+  | { name: 'class'; date: string };
 
 export interface Nav {
   open(route: Route): void;
   back(): void;
   /** Switch tab, optionally opening a path of screens inside it. */
   tab(tab: Tab, ...path: Route[]): void;
-  /** Move between marking and the timetable, returning to where you were. */
+  /** Move between the parts of the app, returning to where you were. */
   module(module: Module): void;
 }
 

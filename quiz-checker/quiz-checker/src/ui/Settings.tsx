@@ -1,3 +1,4 @@
+import { signOut } from '../att/session';
 import { haptic } from '../device';
 import { shareFile } from '../share';
 import { db, eraseAll, isDatabase, mergeBackup, setSetting, settings } from '../store';
@@ -160,8 +161,10 @@ export function SettingsScreen() {
           'Erase everything',
           '',
           async () => {
-            if (await confirmSheet('Erase everything?', 'All classes, quizzes, marks, scanned pages and the timetable are removed from this phone. This cannot be undone.', 'Erase everything')) {
+            if (await confirmSheet('Erase everything?', 'All classes, quizzes, marks, scanned pages, the timetable and the attendance page address are removed from this phone. Attendance saved in SAP stays there. This cannot be undone.', 'Erase everything')) {
+              await signOut();
               await eraseAll();
+              await setSetting({ portalUrl: '' });
               showToast('Everything erased');
             }
           },
@@ -174,7 +177,7 @@ export function SettingsScreen() {
         {row('camera', 'Scanning tips', '', tips)}
         {row('help', 'Show the introduction', '', openTour)}
       </div>
-      <p class="hint center">Quiz Checker 3.0. Your marks and timetable stay on this phone.</p>
+      <p class="hint center">Quiz Checker 3.1. Your marks and timetable stay on this phone.</p>
     </Screen>
   );
 }
