@@ -334,6 +334,18 @@ a.who:hover strong { text-decoration: underline; }
 .sapcard .btn:not(.primary) { background: var(--card); }
 .actions.foot { margin-top: 8px; justify-content: space-between; }
 
+/* connecting the teacher's phone */
+.pairing { display: grid; gap: 22px; width: 100%; max-width: 640px; }
+.pair-card { display: grid; justify-items: center; gap: 18px; padding: 32px 24px; border-radius: 30px; background-color: var(--ink); background-image: var(--grid); background-size: 28px 28px; color: #fff; text-align: center; }
+.pair-card h2 { font-size: 23px; }
+.pair-card .code { --side: min(320px, 68vw); padding: 10px; border-radius: 20px; background: #fff; }
+.pair-card ol { display: grid; gap: 6px; padding-left: 22px; font-size: 16.5px; font-weight: 600; text-align: left; }
+.pair-card .actions { justify-content: center; }
+.pair-card .btn.primary { background: #fff; color: #1c2240; box-shadow: none; }
+.pair-number { font-size: 108px; font-weight: 800; line-height: 1; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.pair-card.done > .icon { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 36px; background: #12b76a; }
+.pair-received { display: grid; gap: 12px; }
+
 .choice { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 20px; background: var(--card); box-shadow: var(--shadow); }
 .choice span:nth-child(2) { display: grid; flex: 1; }
 .choice small { color: var(--muted); }

@@ -67,12 +67,29 @@ async function request<T>(url: string, method: string, path: string, token: stri
   return data as T;
 }
 
-/** Signs this phone in. The passcode is used once and not kept. */
-export async function link(url: string, passcode: string): Promise<string> {
+async function checkAddress(url: string) {
   const info = await request<{ app?: string }>(url, 'GET', 'info', '');
   if (info.app !== 'qr-attendance') throw new ApiError('That address is not your class page.');
+}
+
+/** Signs this phone in. The passcode is used once and not kept. */
+export async function link(url: string, passcode: string): Promise<string> {
+  await checkAddress(url);
   return (await request<{ token: string }>(url, 'POST', 'link', '', { passcode })).token;
 }
+
+/**
+ * Signing in with the code on the computer's screen, in two steps. First the
+ * phone takes the code and gets a number; the computer shows the same number.
+ */
+export async function claimPair(url: string, code: string) {
+  await checkAddress(url);
+  return request<{ claim: string; number: string }>(url, 'POST', 'pair', '', { code });
+}
+
+/** Then it asks until the teacher allows it there, which brings the token. */
+export const askPair = (url: string, code: string, claim: string) =>
+  request<{ token?: string }>(url, 'POST', 'pair', '', { code, claim });
 
 export const classPage = (server: { url: string; token: string }) => {
   const call = <T>(method: string, path: string, body?: unknown) =>

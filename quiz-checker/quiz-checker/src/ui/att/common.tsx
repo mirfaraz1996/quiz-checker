@@ -1,5 +1,5 @@
 // Things both attendance screens do.
-import { chooseClass, chooseOnSap, connect, report, showSap } from '../../att/session';
+import { att, chooseClass, chooseOnSap, connect, report, showSap } from '../../att/session';
 import type { PortalError } from '../../att/portal';
 import { shareText } from '../../share';
 import { showToast } from '../overlay';
@@ -26,6 +26,20 @@ export async function shareReport(error?: PortalError) {
   } catch (e) {
     showToast(`Could not share the report: ${(e as Error).message}`);
   }
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Signing in may already be opening a class; let that finish before asking for another. */
+export const settled = async () => {
+  while (att.opening || att.busy) await pause(300);
+};
+
+/** Shows SAP's sign-in page if the app is not signed in. False if the teacher closes it. */
+export async function signedIn(course?: string): Promise<boolean> {
+  if (att.connected && !att.stale) return true;
+  const ok = await connect(course);
+  if (ok) await settled();
+  return ok;
 }
 
 export const dayName = (iso: string, options: Intl.DateTimeFormatOptions) =>

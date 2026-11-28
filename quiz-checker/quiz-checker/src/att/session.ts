@@ -1,11 +1,14 @@
 // What the app knows about SAP right now. Everything here is kept in memory only.
-// A student list is saved on the phone only when the teacher chooses to use it
-// for QR attendance (see ui/att/sendList.tsx).
+// Student lists are saved on the phone only when the teacher asks for that: by
+// importing them (ui/att/Import.tsx) or by using one for QR attendance
+// (ui/att/sendList.tsx).
+import type { SapList } from '../core/sapimport';
 import { redraw, settings } from '../store';
 import driver from './driver.js?raw';
 import { view, type Bar } from './native';
 import {
   courseKey,
+  PartList,
   Portal,
   PortalError,
   wholeMonths,
@@ -22,6 +25,17 @@ export interface Course {
   title: string;
   detail: string;
   students: number | null;
+}
+
+/** What an import of every class from SAP came back with. */
+export interface Imported {
+  classes: SapList[];
+  /** Classes whose students could not be read, and why. */
+  failed: { key: string; title: string; why: string }[];
+  /** Classes not tried, because the import was stopped. */
+  untried: number;
+  /** SAP has more classes than the app could read. */
+  more: boolean;
 }
 
 const empty = () => ({
@@ -49,6 +63,10 @@ const empty = () => ({
   problem: '',
   /** Goes up each time SAP is started again, so open screens read their class anew. */
   generation: 0,
+  /** How far an import of every class has got, while one is running. */
+  importing: null as { done: number; total: number; title: string; stopping: boolean } | null,
+  /** The last import, until it is saved. */
+  imported: null as Imported | null,
 });
 
 export let att = empty();
@@ -324,6 +342,78 @@ export function chooseOnSap(): Promise<boolean> {
     });
 }
 
+/** Asks a running import to stop after the step it is on. */
+export function stopImport() {
+  if (att.importing) change({ importing: { ...att.importing, stopping: true } });
+}
+
+/**
+ * Reads the students of every class in SAP's list, one class after another, and
+ * leaves SAP at the list. Nothing on SAP is changed.
+ * @param today the date on the phone, as "2026-11-28"
+ */
+export function importClasses(today: string): Promise<Imported> {
+  change({ importing: { done: 0, total: 0, title: '', stopping: false }, imported: null, problem: '' });
+  return queue(async () => {
+    mustBeFresh();
+    const page = sap();
+    const stop = () => !!att.importing?.stopping;
+    const showing = await page.calendarOrList();
+    const list = showing.page === 'select' ? showing : await page.leaveCourse();
+    adopt(list);
+    const found: Imported = { classes: [], failed: [], untried: 0, more: list.more };
+    // What ends the whole import, such as being signed out.
+    let ended = '';
+    for (const [i, event] of list.events.entries()) {
+      const title = event.title;
+      if (ended) {
+        found.failed.push({ key: event.key, title, why: ended });
+        continue;
+      }
+      if (stop()) {
+        found.untried++;
+        continue;
+      }
+      change({ importing: { done: i, total: list.events.length, title, stopping: false } });
+      try {
+        const klass = await page.studentsOf(event.key, today, stop);
+        found.classes.push({
+          key: event.key,
+          title,
+          code: event.code,
+          students: klass.rows.map(({ no, reg, name }) => ({ no, reg, name })),
+        });
+      } catch (error) {
+        const e = error instanceof PortalError ? error : new PortalError('page', String((error as Error)?.message ?? error));
+        if (e.trouble === 'cancelled') {
+          // Starting SAP again, or signing out, ends this altogether.
+          if (!stop()) throw e;
+          found.untried++;
+        } else {
+          const why =
+            e instanceof PartList ? e.message.replace('Mark this class on SAP.', 'So this list was left out.') : explain(e);
+          found.failed.push({ key: event.key, title, why });
+          if (e.trouble === 'signed-out' || e.trouble === 'dialog') ended = why;
+          if (e.trouble === 'signed-out') change({ connected: false });
+        }
+      }
+      // SAP holds a class for whoever has it open, so each one is closed straight away.
+      if (!ended) {
+        const now = await look();
+        if (now?.page === 'attendance') await page.leaveCourse().catch(() => {});
+      }
+    }
+    const end = await look();
+    if (end?.page === 'select') adopt(end);
+    change({ imported: found });
+    return found;
+  })
+    .catch(failed)
+    .finally(() => change({ importing: null }));
+}
+
+export const forgetImport = () => change({ imported: null });
+
 /** The real SAP page, as it stands. */
 export function showSap(): Promise<void> {
   return queue(async () => {
@@ -419,6 +509,11 @@ export async function report(error?: PortalError): Promise<string> {
     'PocketUni attendance report',
     navigator.userAgent,
     error ? `Problem: ${error.trouble}, saved ${error.saved}. ${said}` : '',
+    // Numbers are left out: SAP's reasons may name a user or count students.
+    att.imported?.failed.length
+      ? `Import read ${att.imported.classes.length}, not ${att.imported.failed.length}: ` +
+        att.imported.failed.map((f) => f.why.replace(/\d+/g, '#')).join(' | ')
+      : '',
     s
       ? `Page ${s.page}, classes ${s.events.length}, calendar days ${s.days.length}, class rows ${s.klass?.rows.length ?? 'none'}, loading ${s.loading}, ` +
         `requests ${s.pending}, question ${s.dialog}, layout ${s.problem || 'as expected'}, load ${s.failed || 'fine'}`

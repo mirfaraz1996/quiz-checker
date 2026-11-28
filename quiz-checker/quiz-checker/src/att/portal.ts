@@ -84,6 +84,12 @@ export function wholeMonths(days: PageState['days']): string[] {
   }
 }
 
+/** "2026-11" moved by a number of months. */
+export function monthFrom(month: string, by: number): string {
+  const d = new Date(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 /** The web page, wherever it runs. */
 export interface Bridge {
   run(script: string): Promise<{ result?: string; away?: boolean; failed?: string }>;
@@ -115,6 +121,13 @@ export class PortalError extends Error {
     public leftover = false,
   ) {
     super(message);
+  }
+}
+
+/** SAP drew only some of the students, so the list cannot be used. */
+export class PartList extends PortalError {
+  constructor(expected: number, shown: number) {
+    super('page', `SAP has ${expected} students but only ${shown} are on the page. Mark this class on SAP.`);
   }
 }
 
@@ -250,10 +263,7 @@ export class Portal {
     if (!klass || klass.date !== date) throw new PortalError('page', 'SAP is showing a different class.');
     if (!klass.rows.length) throw new PortalError('page', 'SAP shows no students for this class.');
     if (klass.expected !== null && klass.rows.length !== klass.expected)
-      throw new PortalError(
-        'page',
-        `SAP has ${klass.expected} students but only ${klass.rows.length} are on the page. Mark this class on SAP.`,
-      );
+      throw new PartList(klass.expected, klass.rows.length);
     return klass;
   }
 
@@ -353,6 +363,53 @@ export class Portal {
       state = await this.settle((s) => s.klass?.date === date && s.klass.rows.length > 0, 'the class to open', 900);
     }
     return { state, klass: this.whole(state, date) };
+  }
+
+  /**
+   * Every student of one class, read from one of its dates. It opens the class
+   * and a date; nothing on SAP is changed or saved.
+   * @param today "2026-11-28": a class already held is read before one to come
+   */
+  async studentsOf(key: string, today: string, stop: () => boolean = () => false): Promise<ClassView> {
+    const halt = () => {
+      if (stop()) throw new PortalError('cancelled', 'Stopped.');
+    };
+    let state = await this.openCourse(key);
+    halt();
+    const dates = () => {
+      const whole = wholeMonths(state.days);
+      const found = state.days.filter((d) => d.status !== 'none' && whole.includes(d.date.slice(0, 7))).map((d) => d.date);
+      const past = found.filter((d) => d <= today).reverse();
+      return [...past, ...found.filter((d) => d > today)];
+    };
+    // A term that has not begun, or has ended, has its dates in other months.
+    const first = wholeMonths(state.days);
+    for (const [dir, from] of [
+      [-1, first[0]],
+      [1, first[first.length - 1]],
+    ] as const) {
+      for (let step = 1; step <= 6 && from && !dates().length; step++) {
+        state = await this.showMonth(monthFrom(from, dir * step), key);
+        halt();
+      }
+    }
+
+    let trouble = new PortalError('page', 'SAP’s calendar shows no dates for this class.');
+    let silent = 0;
+    // One date may be empty or slow where the next is fine.
+    for (const date of dates().slice(0, 3)) {
+      try {
+        return (await this.openDate(date, key)).klass;
+      } catch (error) {
+        const e = error as PortalError;
+        if (e.trouble === 'timeout') silent++;
+        else if (e.trouble !== 'page' || e instanceof PartList) throw e;
+        trouble = e;
+      }
+      halt();
+      if (silent === 2) break;
+    }
+    throw trouble;
   }
 
   private async choose(date: string, no: string, absent: boolean) {

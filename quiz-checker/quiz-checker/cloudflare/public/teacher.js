@@ -2,7 +2,7 @@
 
 import { action, api, avatar, careful, clock, DAYS, download, h, half, hue, icon, lasting, niceDate, paint, plural, range, remember, ring, router, screen, shortDate, timeOf, toast } from './ui.js';
 import { addDays, dayPlan, focus, isoDate, minuteOf, missed, mondayOf, totals, weekday } from './plan.js';
-import { livePage } from './live.js';
+import { livePage, qr } from './live.js';
 
 const app = document.getElementById('app');
 
@@ -84,6 +84,7 @@ function shell(active, { title, subtitle, back, actions, open }, ...content) {
           { class: 'side-foot' },
           item(['add', '#add', 'plus', 'Add a class']),
           item(['upload', '#upload', 'upload', 'Upload timetable']),
+          item(['phone', '#phone', 'phone', 'Connect phone']),
           themeButton(),
           signOut(),
         ),
@@ -92,6 +93,7 @@ function shell(active, { title, subtitle, back, actions, open }, ...content) {
         'div',
         { class: 'topbar' },
         link('#', { class: 'brand' }, logo(), h('span', null, 'PocketUni')),
+        item(['phone', '#phone', 'phone', 'Connect phone']),
         themeButton(),
         signOut(),
       ),
@@ -1104,6 +1106,132 @@ async function uploadPage() {
   );
 }
 
+// ---------- connecting the teacher's phone ----------
+
+/**
+ * Shows a code for PocketUni to scan, asks the teacher to allow the phone that
+ * scanned it, and then lists what the phone sends.
+ */
+async function phonePage() {
+  const mine = screen.id;
+  let data = await load();
+  if (mine !== screen.id) return;
+  // What was here before the phone came, to tell what it sends.
+  const before = new Map(data.classes.map((c) => [c.id, c.updated]));
+  let pair = await api('POST', 'teacher/pair', {});
+  let status = { state: 'waiting' };
+  if (mine !== screen.id) return;
+
+  const stage = h('div', { class: 'pairing', 'aria-live': 'polite' });
+  let shown = '';
+
+  const answer = (allow) => async () => {
+    status = await api('POST', `teacher/pair/${pair.id}`, { allow, number: status.number });
+    draw();
+  };
+  const again = () =>
+    action(
+      'Show a new code',
+      async () => {
+        pair = await api('POST', 'teacher/pair', {});
+        status = { state: 'waiting' };
+        draw();
+      },
+      'btn primary big',
+    );
+  const over = (title, words) => [h('div', { class: 'pair-card' }, h('h2', null, title), h('p', null, words), again())];
+
+  const received = () => {
+    const sent = data.classes.filter((c) => c.count && c.updated !== before.get(c.id));
+    return h(
+      'section',
+      { class: 'pair-received' },
+      h('h2', null, sent.length ? 'Received from your phone' : 'Waiting for student lists'),
+      sent.length
+        ? h(
+            'ul',
+            { class: 'rows' },
+            sent.map((c) =>
+              h(
+                'li',
+                null,
+                h('span', { class: 'who' }, h('strong', null, c.name), h('small', null, [c.detail, plural(c.count, 'student')].filter(Boolean).join(', '))),
+                link(`#class/${c.id}`, { class: 'btn small' }, 'View'),
+              ),
+            ),
+          )
+        : h('p', { class: 'muted' }, 'In PocketUni, open Attendance and tap Get every class’s students. The lists arrive here.'),
+    );
+  };
+
+  const draw = () => {
+    const { state, number } = status;
+    const key = JSON.stringify([pair.id, state, number, state === 'connected' ? data.classes : null]);
+    // Redrawing only on a change keeps the buttons still under the pointer.
+    if (key === shown) return;
+    shown = key;
+    const views = {
+      waiting: () => [
+        h(
+          'div',
+          { class: 'pair-card' },
+          qr(pair.text, 'Code for connecting your phone'),
+          h(
+            'ol',
+            null,
+            h('li', null, 'Open PocketUni on your iPhone.'),
+            h('li', null, 'Go to Attendance, then QR attendance.'),
+            h('li', null, 'Tap Scan the computer’s code.'),
+          ),
+        ),
+      ],
+      asking: () => [
+        h(
+          'div',
+          { class: 'pair-card' },
+          h('h2', null, 'A phone scanned the code'),
+          h('p', { class: 'pair-number' }, number),
+          h('p', null, 'Allow it only if your own phone shows this number.'),
+          h('div', { class: 'actions' }, action('Allow', answer(true), 'btn white big'), action('Don’t allow', answer(false), 'btn clear big')),
+        ),
+      ],
+      allowed: () => [h('div', { class: 'pair-card' }, h('h2', null, 'Allowed'), h('p', null, 'Waiting for your phone to finish.'))],
+      connected: () => [
+        h('div', { class: 'pair-card done' }, icon('check', 40), h('h2', null, 'Your phone is connected'), h('p', null, 'It stays connected until you change the passcode or disconnect it on the phone.')),
+        received(),
+      ],
+      refused: () => over('That phone was not allowed', 'Show a new code to try again.'),
+      expired: () => over('The code ran out', 'A code works for three minutes.'),
+    };
+    stage.replaceChildren(...views[state]());
+  };
+
+  let busy = false;
+  let looked = 0;
+  const timer = setInterval(async () => {
+    if (busy || document.visibilityState !== 'visible') return;
+    busy = true;
+    try {
+      const id = pair.id;
+      if (['waiting', 'asking', 'allowed'].includes(status.state)) {
+        const next = await api('GET', `teacher/pair/${id}`);
+        if (id === pair.id) status = next;
+      } else if (status.state === 'connected' && Date.now() - looked > 3000) {
+        looked = Date.now();
+        data = await load();
+      }
+      if (mine === screen.id) draw();
+    } catch (e) {
+      if (e.reason === 'signin' && mine === screen.id) signIn();
+    } finally {
+      busy = false;
+    }
+  }, 1500);
+  screen.cleanups.push(() => clearInterval(timer));
+  draw();
+  shell('phone', { title: 'Connect your phone', subtitle: 'Scan once, with no address or passcode to type.', open: openOf(data) }, stage);
+}
+
 // ---------- which screen ----------
 
 function render() {
@@ -1118,6 +1246,7 @@ function render() {
     history: () => historyPage(['sap', 'missed'].includes(id) ? id : 'all'),
     upload: uploadPage,
     add: addPage,
+    phone: phonePage,
   };
   Promise.resolve()
     .then(pages[name] || todayPage)

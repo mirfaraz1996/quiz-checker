@@ -1,11 +1,11 @@
 /** QR attendance: scan the closing code, keep the results, and look after the class page. */
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { attendanceAvailable } from '../../att/native';
-import { att, chooseClass, connect, explain, keepClass, openCourse } from '../../att/session';
+import { att, chooseClass, explain, keepClass, openCourse } from '../../att/session';
 import type { PortalError } from '../../att/portal';
-import { courseName, inSap, peopleIn, presentNow, readClosingCode, type Person } from '../../core/qr';
+import { courseName, inSap, peopleIn, presentNow, readClosingCode, readPairCode, type Person } from '../../core/qr';
 import { haptic } from '../../device';
-import { link, pageAddress, type ServerClass } from '../../qr/api';
+import type { ServerClass } from '../../qr/api';
 import {
   courseOf,
   fetchNames,
@@ -13,16 +13,17 @@ import {
   keepResult,
   linkCourse,
   page,
+  pendingLists,
   qr,
   record,
   removeResult,
+  sendPending,
   sendTimetable,
   setMark,
   setServer,
   syncResult,
   keepList,
 } from '../../qr/actions';
-import { loadReader, openCamera, readPhoto, readPicture } from '../../qr/scan';
 import { shareFile } from '../../share';
 import { db } from '../../store';
 import { me } from '../../tt/actions';
@@ -30,9 +31,12 @@ import type { QrRecord } from '../../types';
 import { Icon, type IconName } from '../icons';
 import { useNav } from '../nav';
 import { actions, confirmSheet, openSheet, setCover, showToast } from '../overlay';
-import { Avatar, Empty, Field, Screen, Search, Segmented } from '../parts';
+import { Avatar, Empty, Screen, Search, Segmented } from '../parts';
 import { plural } from '../queries';
-import { dayName, longDay } from './common';
+import { dayName, longDay, settled, signedIn } from './common';
+import { Connect } from './Connect';
+import { startImport, unsaved } from './Import';
+import { Scanner } from './Scanner';
 
 export function LinkRow(props: { icon: IconName; label: string; detail?: string; disabled?: boolean; run: () => void }) {
   return (
@@ -47,111 +51,35 @@ export function LinkRow(props: { icon: IconName; label: string; detail?: string;
   );
 }
 
-// ---------- the camera ----------
-
 const wrongCode = (text: string) =>
-  text.includes('/s#')
-    ? 'That is the students’ code. Stop attendance on the class page, then scan the code it shows.'
-    : 'That is not a closing code.';
+  readClosingCode(text)
+    ? ''
+    : readPairCode(text)
+      ? 'That code connects a phone. Go back and tap Scan the computer’s code.'
+      : text.includes('/s#')
+        ? 'That is the students’ code. Stop attendance on the class page, then scan the code it shows.'
+        : 'That is not a closing code.';
 
-function Scanner({ done }: { done: (code: string | null) => void }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [camera, setCamera] = useState<'starting' | 'on' | 'off'>('starting');
-  const [hint, setHint] = useState('');
-  const finished = useRef(false);
-  const finish = (code: string | null) => {
-    if (finished.current) return;
-    finished.current = true;
-    done(code);
-  };
-  const accept = (code: string) => (readClosingCode(code) ? finish(code) : setHint(wrongCode(code)));
-
-  useEffect(() => {
-    let stream: MediaStream | null = null;
-    let timer = 0;
-    let run = 0;
-    const stop = () => {
-      run++;
-      clearTimeout(timer);
-      stream?.getTracks().forEach((t) => t.stop());
-      stream = null;
-    };
-    const start = async () => {
-      stop();
-      const mine = run;
-      try {
-        const [read, opened] = await Promise.all([loadReader(), openCamera()]);
-        if (mine !== run) return opened.getTracks().forEach((t) => t.stop());
-        stream = opened;
-        const view = video.current!;
-        view.muted = true;
-        view.srcObject = opened;
-        await view.play();
-        if (mine !== run) return;
-        setCamera('on');
-        const canvas = document.createElement('canvas');
-        let turn = 0;
-        const look = () => {
-          if (mine !== run || finished.current) return;
-          // Mostly a quick look; now and then a sharper one for a dense code.
-          const found = readPicture(read, canvas, view, view.videoWidth, view.videoHeight, ++turn % 3 ? 760 : 1080, true);
-          if (found) accept(found);
-          timer = window.setTimeout(look, 120);
-        };
-        look();
-      } catch {
-        if (mine === run) setCamera('off');
-      }
-    };
-    // iOS stops the camera when the app is put away.
-    const shown = () => (document.visibilityState === 'visible' ? start() : stop());
-    document.addEventListener('visibilitychange', shown);
-    start();
-    return () => {
-      document.removeEventListener('visibilitychange', shown);
-      stop();
-    };
-  }, []);
-
-  const photo = async (file: File) => {
-    setHint('Reading the photo');
-    const found = await readPhoto(file);
-    if (found) accept(found);
-    else setHint('No code was found in that photo. Fill the picture with the code and try again.');
-  };
-
+/** The way to every class list SAP has. */
+export function ImportRow() {
+  const nav = useNav();
   return (
-    <div class="layer camera" role="dialog" aria-label="Scan the closing code">
-      <h2>Scan the closing code</h2>
-      <div class={`viewfinder ${camera}`}>
-        <video ref={video} playsInline muted autoPlay />
-        {camera !== 'on' && (
-          <p>
-            {camera === 'starting'
-              ? 'Starting the camera'
-              : 'The camera did not start. Allow it in Settings, or take a photo instead.'}
-          </p>
-        )}
-      </div>
-      <p class="camera-hint" role="status">
-        {hint || 'Point at the code on the class screen and fill the square with it.'}
-      </p>
-      <label class="btn">
-        Take a photo instead
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={(e) => {
-            const input = e.currentTarget;
-            if (input.files?.[0]) photo(input.files[0]);
-            input.value = '';
-          }}
+    <div class="group">
+      {unsaved() ? (
+        <LinkRow
+          icon="classes"
+          label="Finish adding your SAP classes"
+          detail="Read from SAP, not saved yet"
+          run={() => nav.open({ name: 'sapimport' })}
         />
-      </label>
-      <button class="btn plain" onClick={() => finish(null)}>
-        Cancel
-      </button>
+      ) : (
+        <LinkRow
+          icon="classes"
+          label="Get every class’s students"
+          detail="Reads your classes and their lists from SAP"
+          run={() => startImport(nav)}
+        />
+      )}
     </div>
   );
 }
@@ -173,6 +101,9 @@ export function QrHome({ from = 'Attendance' }: { from?: string }) {
     haptic('bump');
     setCover(() => (
       <Scanner
+        title="Scan the closing code"
+        hint="Point at the code on the class screen and fill the square with it."
+        wrong={wrongCode}
         done={async (code) => {
           setCover(null);
           const result = code ? readClosingCode(code) : null;
@@ -234,6 +165,22 @@ export function QrHome({ from = 'Attendance' }: { from?: string }) {
       )}
       {data.server ? (
         <>
+          {pendingLists().length > 0 && (
+            <div class="notice say" role="status">
+              {pendingLists().length === 1 ? '1 student list is' : `${pendingLists().length} student lists are`} on this
+              phone but not yet on your class page.
+              <div>
+                <button
+                  disabled={!!busy}
+                  onClick={() =>
+                    run('lists', async () => `${plural(await sendPending(), 'student list')} sent`)
+                  }
+                >
+                  {busy === 'lists' ? 'Sending' : 'Send now'}
+                </button>
+              </div>
+            </div>
+          )}
           <div class="group">
             <LinkRow
               icon="save"
@@ -290,82 +237,12 @@ export function QrHome({ from = 'Attendance' }: { from?: string }) {
       ) : (
         <Connect />
       )}
+      {attendanceAvailable && <ImportRow />}
     </Screen>
   );
 }
 
-function Connect() {
-  const [address, setAddress] = useState('');
-  const [passcode, setPasscode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
-  const submit = async () => {
-    const url = pageAddress(address);
-    if (!url) return setProblem('Paste the address of your class page, such as https://qr-attendance.yourname.workers.dev');
-    setBusy(true);
-    setProblem('');
-    try {
-      const token = await link(url, passcode);
-      haptic('success');
-      await setServer({ url, token });
-      showToast('Connected');
-    } catch (e) {
-      haptic('warning');
-      setProblem((e as Error).message);
-    }
-    setBusy(false);
-  };
-  return (
-    <form
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-    >
-      <p class="hint">
-        Connect to send your timetable and student lists from here. Scanning closing codes works without it.
-      </p>
-      <Field label="Class page address">
-        <input
-          type="url"
-          value={address}
-          placeholder="https://"
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck={false}
-          onInput={(e) => setAddress(e.currentTarget.value)}
-        />
-      </Field>
-      <Field label="Teacher passcode">
-        <input type="password" value={passcode} autocomplete="off" onInput={(e) => setPasscode(e.currentTarget.value)} />
-      </Field>
-      {problem && (
-        <p class="error" role="alert">
-          {problem}
-        </p>
-      )}
-      <button class="btn primary" type="submit" disabled={busy || !address.trim() || !passcode}>
-        {busy ? 'Connecting' : 'Connect'}
-      </button>
-    </form>
-  );
-}
-
 // ---------- SAP ----------
-
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** Signing in may already be opening a class; let that finish before asking for another. */
-const settled = async () => {
-  while (att.opening || att.busy) await pause(300);
-};
-
-async function signedIn(course?: string): Promise<boolean> {
-  if (att.connected && !att.stale) return true;
-  const ok = await connect(course);
-  if (ok) await settled();
-  return ok;
-}
 
 /** Asks which SAP class a QR class is. Null when the teacher does not say. */
 async function pickSapClass(classId: string): Promise<string | null> {
@@ -664,6 +541,8 @@ export function QrResultScreen({ id }: { id: string }) {
 
 export function QrClasses() {
   const [classes, setClasses] = useState<ServerClass[] | null>(null);
+  // Changes when lists saved on this phone reach the page.
+  const here = `${Object.keys(qr().classes).length} ${pendingLists().length}`;
   const [problem, setProblem] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -676,7 +555,7 @@ export function QrClasses() {
         (e: Error) => wanted && setProblem(e.message),
       );
     return () => void (wanted = false);
-  }, [attempt]);
+  }, [attempt, here]);
 
   const run = async (job: () => Promise<string | void>) => {
     setProblem('');
@@ -712,7 +591,6 @@ export function QrClasses() {
     actions(c.name, [
       {
         label: 'Use a list from Marking',
-        detail: 'For the list from SAP, open the class in SAP attendance',
         icon: 'classes',
         run: () => fromMarking(c),
       },
@@ -744,6 +622,7 @@ export function QrClasses() {
           </div>
         </div>
       )}
+      {attendanceAvailable && <ImportRow />}
       {!classes ? (
         !problem && (
           <div class="opening" role="status">
@@ -753,9 +632,7 @@ export function QrClasses() {
         )
       ) : classes.length ? (
         <>
-          <p class="hint">
-            To send a list from SAP, open that class in SAP attendance and tap Use this list for QR attendance at the bottom.
-          </p>
+          <p class="hint">Tap a class to give it a list or choose its SAP class.</p>
           <div class="group courses">
             {classes.map((c) => (
               <button key={c.id} class="row" onClick={() => choose(c)}>

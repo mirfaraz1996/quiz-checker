@@ -7,22 +7,25 @@ import { me } from '../../tt/actions';
 import { openSheet, showToast } from '../overlay';
 import { plural } from '../queries';
 
-interface Target {
+export interface Target {
   id: string;
   name: string;
   detail: string;
   /** The class page already has it. */
   known: boolean;
+  /** The SAP class it was last used for. */
+  course?: string;
 }
 
 /** Classes on the class page, in the timetable, and made on this phone. */
-async function targets(): Promise<{ list: Target[]; offline: string }> {
+export async function targets(): Promise<{ list: Target[]; offline: string }> {
   const found = new Map<string, Target>();
   let offline = '';
   const server = page();
   if (server)
     try {
-      for (const c of (await server.state()).classes) found.set(c.id, { id: c.id, name: c.name, detail: c.detail, known: true });
+      for (const c of (await server.state()).classes)
+        found.set(c.id, { id: c.id, name: c.name, detail: c.detail, known: true, course: c.course });
     } catch (e) {
       offline = (e as Error).message;
     }
@@ -32,7 +35,9 @@ async function targets(): Promise<{ list: Target[]; offline: string }> {
       if (!found.has(c.id)) found.set(c.id, { id: c.id, name: c.name, detail: c.detail, known: false });
   for (const [id, c] of Object.entries(qr().classes))
     if (c.name && !found.has(id)) found.set(id, { id, name: c.name, detail: c.detail ?? '', known: false });
-  return { list: [...found.values()], offline };
+  // What was chosen on this phone is newer than what the page remembers.
+  const list = [...found.values()].map((t) => ({ ...t, course: qr().classes[t.id]?.course || t.course }));
+  return { list, offline };
 }
 
 const words = (text: string): string[] => text.toLowerCase().match(/[a-z]{2,}|\d+/g) ?? [];
@@ -46,7 +51,7 @@ export async function sendList(course: { key: string; title: string; detail: str
   const wanted = words(`${course.title} ${course.detail}`);
   const score = (t: Target) => {
     // The class this SAP class was used for before comes first.
-    if (qr().classes[t.id]?.course === course.key) return 1000;
+    if (t.course === course.key) return 1000;
     const has = words(`${t.name} ${t.detail}`);
     return wanted.filter((w) => has.includes(w)).length;
   };

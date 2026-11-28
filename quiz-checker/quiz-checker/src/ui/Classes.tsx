@@ -1,5 +1,8 @@
 import { useState } from 'preact/hooks';
+import { attendanceAvailable } from '../att/native';
 import { db } from '../store';
+import { startImport } from './att/Import';
+import { ImportRow } from './att/Qr';
 import { openClassForm } from './forms';
 import { Icon } from './icons';
 import { useNav } from './nav';
@@ -22,6 +25,9 @@ export function Classes() {
       {db.sections.length === 0 ? (
         <Empty icon="classes" title="No classes yet" text="Create a class, add its students, then make a quiz.">
           <button class="btn primary" onClick={() => openClassForm(nav)}>New class</button>
+          {attendanceAvailable && (
+            <button class="btn" onClick={() => startImport(nav)}>Get my classes from SAP</button>
+          )}
           <button class="btn plain" onClick={loadSample}>Try it with sample data</button>
         </Empty>
       ) : (
@@ -65,6 +71,7 @@ export function Classes() {
             </>
           )}
           {q && !sections.length && !students.length && <p class="muted center">Nothing matches “{query}”.</p>}
+          {!q && attendanceAvailable && <ImportRow />}
         </>
       )}
     </Screen>

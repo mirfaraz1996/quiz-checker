@@ -155,9 +155,24 @@ read back as you chose them. Anything else is reported as not saved or not confi
 - If the app cannot do a step, use **Choose on SAP** and do it on SAP's page. The app takes over when the calendar shows.
 - For another year or session, use **Choose on the SAP page**.
 - You sign in again after the app has been closed. Your password is typed into the university's page and is not stored by
-  the app. Student names and numbers read from SAP are saved on the phone (and in backups) only if you use a class list
-  for QR attendance. Reports never include them.
+  the app. Student names and numbers read from SAP are saved on the phone (and in backups) only when you add your
+  classes (below) or use a class list for QR attendance. Reports never include them.
 - If something fails, press **Share a report** and send that text with a description of what was on screen.
+
+### Add every class and its students
+
+1. In **Attendance**, sign in, then tap **Get every class's students**. The same button is under **QR attendance** and
+   under **Classes** in Marking.
+2. The app opens each class in SAP's list, picks one of its dates and reads the students. It changes nothing on SAP and
+   closes each class again. This takes a while; keep the app open. **Stop** keeps what has been read.
+3. Check where each list goes. The app matches SAP's classes to your timetable by course code, section and lab, and
+   leaves the unclear ones as new classes. Tap a class to see its students, choose another place or leave it out.
+4. Press **Save**. The lists are kept on the phone, added to Marking's classes (unless you switch that off) and sent to
+   your class page if the phone is connected.
+
+Run it again whenever students join or leave. A class page list is replaced by SAP's. In Marking, newcomers are added and
+nobody is removed. If SAP shows only part of a large class at once, the app says so and leaves that list out. Classes of
+another year or session are not read: SAP's list as it first opens is used.
 
 ## Part 7. QR attendance
 
@@ -186,13 +201,24 @@ computer, the students and your phone (for sending lists) need internet.
 
 Later uploads to GitHub update the class page by themselves.
 
+### Connect your phone (once)
+
+1. On the computer, sign in to the class page and choose **Connect phone**.
+2. In the app: **Attendance > QR attendance > Scan the computer's code**, then **Connect**.
+3. Both screens show the same two-digit number. Press **Allow** on the computer.
+
+Nothing is typed, and the passcode is not in the code. A code works once, for three minutes. If your screen is on the
+projector and another phone scans first, your phone says the code was already scanned: press **Don't allow**. Only allow
+a number that your own phone is showing. Typing the address and passcode in the app still works.
+
 ### Add your classes (once a semester)
 
 - On the class page, **Upload timetable**, choose the teachers' PDF and your name. Or, in the app: **Attendance > QR
-  attendance**, connect with the address and passcode, then **Send my timetable**.
+  attendance > Send my timetable**.
 - Each class needs a student list, one of these ways:
-  - In the app, open the class in SAP attendance, open any date, and tap **Use this list for QR attendance** at the
-    bottom. This is the best way: it also remembers which SAP class it is.
+  - In the app, **Get every class's students** reads all of them from SAP (see Part 6). This is the best way: it also
+    remembers which SAP class each one is. If the class page has no week yet, your timetable is sent with the lists.
+  - For one class, open it in SAP attendance, open any date, and tap **Use this list for QR attendance** at the bottom.
   - On the class page, open **Classes**, then the class, and paste the list under **Setup** (rows from a spreadsheet
     work).
   - In the app, **Classes and student lists**, use a list from Marking.

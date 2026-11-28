@@ -158,6 +158,21 @@ export function readClosingCode(text: string): QrResult | null {
   }
 }
 
+// ---------- connecting a phone ----------
+
+/** Reads the code the class page shows for connecting a phone. Null if it is something else. */
+export function readPairCode(text: string): { url: string; code: string } | null {
+  if (!text.startsWith('PUP1:')) return null;
+  try {
+    const v = JSON.parse(text.slice(5));
+    return typeof v.u === 'string' && typeof v.c === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(v.c)
+      ? { url: v.u, code: v.c }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 // ---------- the teacher's own changes ----------
 
 export interface Marks {

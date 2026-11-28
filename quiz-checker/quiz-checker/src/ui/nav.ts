@@ -28,7 +28,9 @@ export type Route =
   | { name: 'class'; date: string; result?: string }
   | { name: 'qr'; from?: string }
   | { name: 'qrresult'; id: string }
-  | { name: 'qrclasses' };
+  | { name: 'qrclasses' }
+  /** The classes just read from SAP, to be checked and saved. */
+  | { name: 'sapimport' };
 
 export interface Nav {
   open(route: Route): void;

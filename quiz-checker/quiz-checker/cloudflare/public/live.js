@@ -4,7 +4,7 @@
 import { action, api, avatar, careful, download, h, icon, niceDate, router, screen, timeOf, lasting, plural } from './ui.js';
 
 /** A QR code drawn as one SVG path. */
-function qr(text, label) {
+export function qr(text, label) {
   const code = qrcode(0, text.length > 700 ? 'L' : 'M');
   code.addData(text, 'Byte');
   code.make();

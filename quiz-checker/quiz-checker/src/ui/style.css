@@ -818,6 +818,23 @@ label.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; point
 .saving li.now { color: var(--text); font-weight: 650; }
 .saving li.now span { border-color: var(--accent); border-top-color: transparent; animation: spin 0.8s linear infinite; }
 .opening { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 90px; color: var(--muted); }
+
+/* classes from SAP, and connecting the class page */
+.importing, .scanning.pairing { padding: var(--safe-top) 26px var(--safe-bottom); }
+.importing > .spinner, .pairing > .spinner { width: 34px; height: 34px; border-radius: 17px; }
+.importing strong { min-height: 2.8em; max-width: 280px; font-size: 17px; line-height: 1.4; }
+.importing .hint { max-width: 290px; margin: 20px 0 4px; }
+.importing .btn, .pairing .btn { max-width: 300px; }
+.pairing > strong { font-size: 96px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.pairing h2 { margin: 0 0 4px; }
+.pairing > .spinner { margin: 14px 0; }
+.address { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.row-main small.goes { color: var(--accent-text); font-weight: 650; }
+.row.left-out { opacity: 0.55; }
+.imported { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 12px 18px; text-align: center; }
+.imported > span { display: flex; align-items: center; justify-content: center; width: 76px; height: 76px; margin-bottom: 8px; border-radius: 38px; background: #12b76a; color: #fff; }
+.imported h2 { font-size: 24px; font-weight: 750; }
+.imported p { color: var(--muted); }
 .term { margin: 0 2px; color: var(--muted); font-size: 13px; }
 .courses .row { min-height: 66px; }
 .courses .row:disabled { opacity: 0.45; }

@@ -8,8 +8,9 @@ import {
   type QrResult,
   type QrStudent,
 } from '../core/qr';
+import { addToSections, type SapList } from '../core/sapimport';
 import type { Timetable } from '../core/timetable';
-import { db, update } from '../store';
+import { db, newId, update } from '../store';
 import type { QrData, QrRecord } from '../types';
 import { ApiError, classPage } from './api';
 
@@ -233,6 +234,75 @@ export async function sendTimetable(t: Timetable, teacher: string): Promise<numb
   return week.length;
 }
 
+/** The lists chosen or imported on this phone that the class page does not have yet. */
+export const pendingLists = () => Object.entries(qr().classes).filter(([, c]) => c.pending && c.students?.length);
+
+/**
+ * Sends those lists to the class page.
+ * @returns how many were sent
+ */
+export async function sendPending(): Promise<number> {
+  const server = page();
+  const waiting = pendingLists();
+  if (!server || !waiting.length) return 0;
+  let { classes } = await server.state();
+  // A class page with no week yet gets this phone's, so that the classes land on their days.
+  const t = db.timetable;
+  if (t?.me?.kind === 'teacher' && !classes.some((c) => c.slots.length)) {
+    const week = new Set(classesFor(t, t.me).map((c) => c.id));
+    if (waiting.some(([id]) => week.has(id))) {
+      await sendTimetable(t, t.me.name);
+      ({ classes } = await server.state());
+    }
+  }
+  // The page keeps the names it has; a class it does not know needs one from here.
+  const known = new Set(classes.map((c) => c.id));
+  // The page takes up to 80 classes at once.
+  for (let from = 0; from < waiting.length; from += 80)
+    await server.send(
+      waiting.slice(from, from + 80).map(([id, c]) => ({
+        id,
+        ...(known.has(id) ? {} : { name: c.name || 'Class', detail: c.detail ?? '' }),
+        course: c.course,
+        students: c.students,
+      })),
+    );
+  await change((q) => {
+    // A list changed while this was on its way still has to go.
+    for (const [id, c] of waiting) if (q.classes[id]?.students === c.students) delete q.classes[id].pending;
+  });
+  return waiting.length;
+}
+
+/** One SAP class and the class it goes into. */
+export interface ImportInto {
+  list: SapList;
+  id: string;
+  name: string;
+  detail: string;
+}
+
+/**
+ * Keeps imported lists on this phone, ready to be sent to the class page.
+ * @param marking whether to put them into Marking's classes too
+ */
+export async function saveImport(into: ImportInto[], marking: boolean): Promise<void> {
+  await update((d) => {
+    const q = (d.qr ??= blank());
+    for (const { list, id, name, detail } of into) {
+      // An SAP class belongs to one class; an older choice gives way.
+      for (const other of Object.values(q.classes)) if (other.course === list.key) delete other.course;
+      q.classes[id] = { ...q.classes[id], name, detail, course: list.key, students: list.students, pending: true };
+    }
+    if (marking)
+      addToSections(
+        d.sections,
+        into.map((x) => x.list),
+        newId,
+      );
+  });
+}
+
 /**
  * Keeps a student list (and perhaps its SAP class) for one class, and sends it
  * to the class page if the phone is connected to it.
@@ -253,10 +323,12 @@ export async function keepList(
       ...(known ? {} : info),
       ...(course ? { course } : {}),
       students,
+      pending: true,
     };
   });
   const server = page();
   if (!server) return false;
   await server.send([{ id, ...(known ? {} : info), course, students }]);
+  await change((q) => delete q.classes[id].pending);
   return true;
 }

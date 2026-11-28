@@ -11,6 +11,8 @@ export interface Section {
   id: string;
   name: string;
   roster: Student[];
+  /** The SAP class the list was imported from, as "module|event". */
+  course?: string;
   color?: string;
   /** Made-up data for trying the app out. */
   sample?: boolean;
@@ -88,11 +90,20 @@ export interface QrRecord extends QrResult, Marks {
   list?: QrStudent[];
 }
 
+export interface QrClassData {
+  name?: string;
+  detail?: string;
+  course?: string;
+  students?: QrStudent[];
+  /** The list has not reached the class page yet. */
+  pending?: boolean;
+}
+
 export interface QrData {
   /** The teacher's class page. The token is left out of backups. */
   server?: { url: string; token: string };
   /** What this phone knows about a class: its SAP class and the list the teacher chose. */
-  classes: Record<string, { name?: string; detail?: string; course?: string; students?: QrStudent[] }>;
+  classes: Record<string, QrClassData>;
   records: QrRecord[];
 }
 

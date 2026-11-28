@@ -241,7 +241,7 @@ export function SettingsScreen() {
         {row('camera', 'Scanning tips', '', tips)}
         {row('help', 'Show the introduction', '', openTour)}
       </div>
-      <p class="hint center">PocketUni 4.2. Your data stays on this phone unless you send it to your class page or save it in SAP.</p>
+      <p class="hint center">PocketUni 4.3. Your data stays on this phone unless you send it to your class page or save it in SAP.</p>
     </Screen>
   );
 }

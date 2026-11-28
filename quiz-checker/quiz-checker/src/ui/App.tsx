@@ -14,6 +14,7 @@ import { Clashes, Manage } from './tt/Manage';
 import { Meet } from './tt/Meet';
 import { Attendance } from './att/Attendance';
 import { ClassScreen } from './att/ClassScreen';
+import { SapImport } from './att/Import';
 import { QrClasses, QrHome, QrResultScreen } from './att/Qr';
 import { att } from '../att/session';
 import { drag } from './gestures';
@@ -115,6 +116,8 @@ function view(route: Route) {
       return <QrResultScreen id={route.id} />;
     case 'qrclasses':
       return <QrClasses />;
+    case 'sapimport':
+      return <SapImport />;
   }
 }
 
@@ -239,6 +242,7 @@ export function App() {
       if (route.name === 'class') return !!att.course;
       if (route.name === 'qrresult') return !!db.qr?.records.some((r) => r.session === route.id);
       if (route.name === 'qrclasses') return !!db.qr?.server;
+      if (route.name === 'sapimport') return !!att.imported;
       return true;
     };
     if (Object.values(stacks).every((list) => list.every(exists))) return;

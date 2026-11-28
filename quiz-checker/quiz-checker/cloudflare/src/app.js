@@ -12,6 +12,8 @@ const TEACHER_HOURS = 12;
 const OPEN_LIMIT = 6 * 3600_000;
 const HISTORY = 200 * 86400_000;
 const PHONE_DAYS = 400; // the longest a browser keeps a cookie
+/** How long a code for connecting the teacher's phone works, and then waits to be allowed. */
+export const PAIR_LIFE = 3 * 60_000;
 const TRIES = 6;
 const WRONG_PASSCODES = 20;
 export const PASSCODE_LENGTH = 8;
@@ -37,6 +39,10 @@ const SCHEMA = [
   // Timetabled classes that were not held.
   `CREATE TABLE IF NOT EXISTS skipped (
     class TEXT NOT NULL, date TEXT NOT NULL, start INTEGER NOT NULL, PRIMARY KEY (class, date, start))`,
+  // A teacher's phone being connected by scanning a code. `allowed`: 0 not yet, 1 yes, -1 no, 2 done.
+  `CREATE TABLE IF NOT EXISTS pairs (
+    id TEXT PRIMARY KEY, code TEXT NOT NULL, claim TEXT NOT NULL, number TEXT NOT NULL, allowed INTEGER NOT NULL,
+    until INTEGER NOT NULL)`,
 ];
 
 class Refusal extends Error {
@@ -297,7 +303,15 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
 
   const allClasses = () =>
     query('SELECT id FROM classes ORDER BY name, detail').map(({ id }) => classRow(id));
-  const brief = (k) => ({ id: k.id, name: k.name, detail: k.detail, course: k.course, slots: k.slots, count: k.students.length });
+  const brief = (k) => ({
+    id: k.id,
+    name: k.name,
+    detail: k.detail,
+    course: k.course,
+    slots: k.slots,
+    count: k.students.length,
+    updated: k.updated,
+  });
 
   /** Everything the teacher's pages show: the classes and all attendance kept. */
   function overview() {
@@ -397,6 +411,67 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
   function changed(id) {
     query('DELETE FROM tally WHERE session = ?', id);
     query('DELETE FROM sap WHERE session = ?', id);
+  }
+
+  // ---------- connecting the teacher's phone ----------
+
+  // The code is on the computer's screen, which a class may be able to see, so
+  // scanning it is not enough: the teacher allows the phone on the computer,
+  // after seeing that both show the same number. It works for one phone, once.
+
+  async function newPair(origin) {
+    const id = random(9);
+    const code = random(18);
+    const hash = await sign(`pair|${code}`);
+    transaction(() => {
+      // One code at a time.
+      query('DELETE FROM pairs');
+      query('INSERT INTO pairs (id, code, claim, number, allowed, until) VALUES (?, ?, ?, ?, 0, ?)', id, hash, '', '', now() + PAIR_LIFE);
+    });
+    return { id, text: `PUP1:${JSON.stringify({ u: origin, c: code })}` };
+  }
+
+  /** What the computer's page shows about a code. */
+  function pairState(id) {
+    const p = one('SELECT * FROM pairs WHERE id = ?', id);
+    if (!p || (p.allowed !== 2 && p.until < now())) return { state: 'expired' };
+    if (p.allowed === 2) return { state: 'connected' };
+    if (p.allowed === 1) return { state: 'allowed' };
+    if (p.allowed === -1) return { state: 'refused' };
+    return p.claim ? { state: 'asking', number: p.number } : { state: 'waiting' };
+  }
+
+  function allowPair(id, body) {
+    const p = one('SELECT * FROM pairs WHERE id = ?', id);
+    // The number says which phone the teacher was looking at when they answered.
+    if (p && p.claim && p.allowed === 0 && p.until >= now() && body.number === p.number)
+      query('UPDATE pairs SET allowed = ?, until = ? WHERE id = ?', body.allow === true ? 1 : -1, now() + PAIR_LIFE, id);
+    return pairState(id);
+  }
+
+  /** The phone's side: first it takes the code, then it asks until it is allowed. */
+  async function pairPhone(body) {
+    needPasscode();
+    const hash = await sign(`pair|${String(body.code ?? '')}`);
+    const claim = body.claim ? String(body.claim) : '';
+    const claimed = claim ? await sign(`claim|${claim}`) : '';
+    const fresh = random(18);
+    const freshHash = await sign(`claim|${fresh}`);
+    // No awaiting from here until the row is written, so one code serves one phone.
+    const p = one('SELECT * FROM pairs WHERE code = ?', hash);
+    if (!p || p.until < now()) refuse(410, 'That code has run out. Show a new one on the computer.', 'expired');
+    const used = () => refuse(409, 'That code has already been scanned. Show a new one on the computer.', 'used');
+    if (!claim) {
+      if (p.claim) used();
+      const number = String(10 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90));
+      query('UPDATE pairs SET claim = ?, number = ?, until = ? WHERE id = ?', freshHash, number, now() + PAIR_LIFE, p.id);
+      return reply({ claim: fresh, number });
+    }
+    if (!same(claimed, p.claim) || p.allowed === 2) used();
+    if (p.allowed === -1) refuse(403, 'The computer did not allow this phone.', 'refused');
+    if (p.allowed === 0) return reply({ waiting: true });
+    query('UPDATE pairs SET allowed = 2 WHERE id = ?', p.id);
+    return reply({ token: await pass('app', now()) });
   }
 
   // ---------- students ----------
@@ -565,6 +640,7 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
       await checkPasscode(request, body.passcode);
       return reply({ token: await pass('app', now()) });
     }
+    if (area === 'pair' && method === 'POST') return pairPhone(body);
     if (area !== 'teacher') refuse(404, 'Not found.');
 
     needPasscode();
@@ -576,6 +652,11 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
       return reply({ classes: allClasses().map(brief), sessions });
     }
     if (a === 'overview' && method === 'GET') return reply(overview());
+    if (a === 'pair') {
+      if (!b && method === 'POST') return reply(await newPair(url.origin));
+      if (b && method === 'GET') return reply(pairState(b));
+      if (b && method === 'POST') return reply(allowPair(b, body));
+    }
     if (a === 'skip' && method === 'POST') {
       const k = needClass(String(body.class ?? ''));
       const date = String(body.date ?? '');

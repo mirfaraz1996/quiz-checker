@@ -13,7 +13,7 @@ import { Empty, Field, Screen, Toggle } from '../parts';
 import { plural } from '../queries';
 import { today } from '../theme';
 import { dayName, longDay, lookAtSap, pickClass, pickOnSap, shareReport, signIn, startAgainFor } from './common';
-import { LinkRow } from './Qr';
+import { ImportRow, LinkRow } from './Qr';
 
 /** The way into QR attendance, which works whether or not SAP is signed in. */
 function QrEntry() {
@@ -182,7 +182,7 @@ function SignOut() {
         {att.busy === 'Signing out' ? 'Signing out' : 'Sign out of the university'}
       </button>
       <p class="hint center">
-        Student names read from SAP stay on this phone only if you use a class list for QR attendance.
+        Student names from SAP are saved on this phone only when you add your classes or use a list for QR attendance.
       </p>
     </>
   );
@@ -210,6 +210,7 @@ function CourseList() {
 
   return (
     <Screen root title="Attendance">
+      <ImportRow />
       <h2 class="heading">Choose a class</h2>
       {att.term && <p class="term">{att.term}</p>}
       {problem && !att.opening && (
@@ -334,6 +335,7 @@ function Classes() {
         )
       )}
       <Calendar key={course.key} course={course.key} open={open} />
+      <ImportRow />
       <div class="group">
         <LinkRow icon="file" label="Look at the SAP page" run={lookAtSap} />
         <div class="row static">
