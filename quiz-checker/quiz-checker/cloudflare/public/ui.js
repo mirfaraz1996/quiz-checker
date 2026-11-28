@@ -31,6 +31,7 @@ const SHAPES = {
   out: '<path d="M14 4h3.5A2.5 2.5 0 0120 6.5v11a2.5 2.5 0 01-2.5 2.5H14M10 8l-4 4 4 4M6 12h10"/>',
   theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 000-17z" fill="currentColor"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/>',
+  quiz: '<path d="M7 3.5h10A2 2 0 0119 5.5v13a2 2 0 01-2 2H7a2 2 0 01-2-2v-13a2 2 0 012-2zM8.5 8.5h7M8.5 12h7M8.5 16l1.5 1.5 3-3"/>',
   alert: '<path d="M12 4l9 16H3zM12 10v4.5M12 17.4v.1"/>',
   full: '<path d="M4 9V5a1 1 0 011-1h4M15 4h4a1 1 0 011 1v4M20 15v4a1 1 0 01-1 1h-4M9 20H5a1 1 0 01-1-1v-4"/>',
 };

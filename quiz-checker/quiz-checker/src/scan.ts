@@ -4,7 +4,7 @@ import { readSheet, type ReadSheet } from './core/reader';
 import type { Rect } from './core/grid';
 import { cleanName, cleanRoll, findHeader, matchStudent, textInside, type OcrLine } from './core/names';
 import { recognise } from './native';
-import { newId, savePage } from './store';
+import { deletePages, newId, savePage } from './store';
 import type { PageImage, Quiz, Section, Submission } from './types';
 
 const WORK_SIDE = 2200;
@@ -105,6 +105,72 @@ const scaled = (r: Rect, sx: number, sy: number): Rect => ({
 
 const pause = () => new Promise((r) => setTimeout(r, 30));
 
+/** Where to show the name line from: found by its label, or else above the grid. */
+function headerOn(page: PageImage, picture: HTMLCanvasElement, strip: Rect | null, sheet: ReadSheet | null): Rect | undefined {
+  if (strip) return scaled(strip, page.width, page.height);
+  if (!sheet) return undefined;
+  const sx = page.width / picture.width, sy = page.height / picture.height;
+  const first = sheet.answers[0].box;
+  const y = Math.max(0, first.y - first.h * 3.4);
+  const header = scaled({ x: first.x, y, w: picture.width * 0.82, h: first.y - y }, sx, sy);
+  header.w = Math.min(header.w, page.width - header.x);
+  return header;
+}
+
+const answersOn = (quiz: Quiz, page: PageImage, picture: HTMLCanvasElement, sheet: ReadSheet | null) =>
+  Array.from({ length: quiz.questions }, (_, q) => {
+    const a = sheet?.answers[q];
+    return a ? { letter: a.letter, check: a.check, box: scaled(a.box, page.width / picture.width, page.height / picture.height) } : { letter: '', check: true };
+  });
+
+/**
+ * Reads all the pictures as the sheet of one student, who is already known.
+ * The page with the answer grid is put first.
+ */
+export async function readOneSheet(
+  urls: string[],
+  quiz: Quiz,
+  who: { name: string; roll: string; to: string },
+  progress: (page: number, total: number) => void,
+): Promise<Submission> {
+  const pages: PageImage[] = [];
+  let front: Pick<Submission, 'answers' | 'header'> | undefined;
+  try {
+    for (let i = 0; i < urls.length; i++) {
+      releaseCanvases();
+      progress(i + 1, urls.length);
+      await pause();
+      const { picture, sheet } = await open(urls[i], quiz.questions, quiz.options);
+      const found = !front && !!sheet;
+      const lines = found ? await recognise(jpeg(picture, 0.85)) : null;
+      const page = await store(picture);
+      if (!found) {
+        pages.push(page);
+        continue;
+      }
+      pages.unshift(page);
+      front = { answers: answersOn(quiz, page, picture, sheet), header: headerOn(page, picture, (lines && findHeader(lines)?.strip) || null, sheet) };
+    }
+  } catch (e) {
+    await deletePages([{ pages } as Submission]);
+    throw e;
+  } finally {
+    releaseCanvases();
+  }
+  return {
+    id: newId(),
+    quizId: quiz.id,
+    ...who,
+    answers: front?.answers ?? Array.from({ length: quiz.questions }, () => ({ letter: '', check: true })),
+    partB: null,
+    pages,
+    header: front?.header,
+    reviewed: false,
+    gridMissing: !front,
+    createdAt: Date.now(),
+  };
+}
+
 /**
  * A page with a name line or an answer grid starts a new student. Any other page
  * is the back of the previous sheet. If a page fails, the ones already read are kept.
@@ -137,27 +203,15 @@ export async function readStudentSheets(
         continue;
       }
       const who = lines ? await identify(picture, lines, section) : { name: '', roll: '', strip: null };
-      const sx = page.width / picture.width, sy = page.height / picture.height;
-      let header: Rect | undefined;
-      if (who.strip) header = scaled(who.strip, page.width, page.height);
-      else if (sheet) {
-        const first = sheet.answers[0].box;
-        const y = Math.max(0, first.y - first.h * 3.4);
-        header = scaled({ x: first.x, y, w: picture.width * 0.82, h: first.y - y }, sx, sy);
-        header.w = Math.min(header.w, page.width - header.x);
-      }
       out.push({
         id: newId(),
         quizId: quiz.id,
         name: who.name,
         roll: who.roll,
-        answers: Array.from({ length: quiz.questions }, (_, q) => {
-          const a = sheet?.answers[q];
-          return a ? { letter: a.letter, check: a.check, box: scaled(a.box, sx, sy) } : { letter: '', check: true };
-        }),
+        answers: answersOn(quiz, page, picture, sheet),
         partB: null,
         pages: [page],
-        header,
+        header: headerOn(page, picture, who.strip, sheet),
         reviewed: false,
         gridMissing: !sheet,
         createdAt: Date.now() + i,

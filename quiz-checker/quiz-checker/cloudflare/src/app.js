@@ -1,6 +1,8 @@
 // Every rule of the class page: sign-in, classes, the changing QR code, student
-// phones and results. Nothing here is specific to Cloudflare, so the main
+// phones and results (quizzes are in quiz.js). Nothing here is specific to Cloudflare, so the main
 // project's tests run it with plain Node.
+
+import { createQuizzes } from './quiz.js';
 
 /** The code on the screen changes this often. */
 export const ROTATE = 10_000;
@@ -549,9 +551,24 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
       refuse(409, `This phone is registered to ${own.name}.`, 'owned');
   }
 
+  const keepPhone = (value, secure) => setCookie('qa_phone', value, PHONE_DAYS * 86400, 'Lax', secure);
+  const newPhone = async () => {
+    const value = random(24);
+    return { value, hash: await sign('phone|' + value) };
+  };
+  const register = (device, student) =>
+    query(
+      'INSERT OR REPLACE INTO phones (device, a, b, name, at) VALUES (?, ?, ?, ?, ?)',
+      device.hash,
+      plain(student.no),
+      plain(student.reg),
+      student.name,
+      now(),
+    );
+
   async function student(action, request, body, secure) {
     const phone = await phoneId(request);
-    const keep = (value) => setCookie('qa_phone', value, PHONE_DAYS * 86400, 'Lax', secure);
+    const keep = (value) => keepPhone(value, secure);
 
     if (action === 'scan') {
       const id = await readCode(body.token);
@@ -570,10 +587,7 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
 
     const { id, nonce } = await readTicket(body.ticket);
     // A new phone gets its number now; it is only remembered if registering works.
-    const device = phone ?? (await (async () => {
-      const value = random(24);
-      return { value, hash: await sign('phone|' + value) };
-    })());
+    const device = phone ?? (await newPhone());
     // No awaiting from here on, so two phones cannot claim one number at once.
     const s = openSession(id);
     const klass = needClass(s.class);
@@ -589,14 +603,7 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
       claimable(found, phone);
       if (action === 'lookup') return reply({ name: found.name, no: found.no });
       return transaction(() => {
-        query(
-          'INSERT OR REPLACE INTO phones (device, a, b, name, at) VALUES (?, ?, ?, ?, ?)',
-          device.hash,
-          plain(found.no),
-          plain(found.reg),
-          found.name,
-          now(),
-        );
+        register(device, found);
         // Registering is kept even if this class's mark was removed.
         const mark = markOf(s.id, found.no);
         const result = mark?.how === 'removed' ? greeting(s, klass, owner(device)) : markPresent(s, found);
@@ -605,6 +612,26 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
     }
     return refuse(404, 'Not found.');
   }
+
+  // ---------- quizzes ----------
+
+  const quizzes = createQuizzes({
+    query,
+    transaction,
+    now,
+    sign,
+    random,
+    same,
+    refuse,
+    reply,
+    picture,
+    text,
+    classRow,
+    needClass,
+    rotate: ROTATE,
+    oldCodes: OLD_CODES,
+    people: { phoneId, owner, mine, findByNumber, claimable, register, newPhone, keep: keepPhone },
+  });
 
   // ---------- requests ----------
 
@@ -629,7 +656,11 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
 
     const [area, a, b] = path;
     if (area === 'info' && method === 'GET') return reply({ app: 'qr-attendance', version: 1, ready: ready() });
-    if (area === 'student' && method === 'POST') return student(a, request, body, secure);
+    if (area === 'student' && method === 'POST') {
+      if (a === 'quiz') return quizzes.student(b, request, body, secure);
+      if (a === 'marks') return quizzes.student('marks', request, body, secure);
+      return student(a, request, body, secure);
+    }
     if (area === 'login' && method === 'POST') {
       await checkPasscode(request, body.passcode);
       const token = await pass('web', now() + TEACHER_HOURS * 3600_000);
@@ -645,6 +676,10 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
 
     needPasscode();
     if (!(await isTeacher(request))) refuse(401, 'Sign in with the teacher passcode.', 'signin');
+    // Photos whose week is up go the next time the teacher or a student turns up.
+    quizzes.sweep();
+
+    if (a === 'quizzes') return quizzes.teacher(method, path.slice(2), body);
 
     if (a === 'state' && method === 'GET') {
       closeOld();
@@ -675,6 +710,7 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
         transaction(() => {
           for (const { id } of query('SELECT id FROM sessions WHERE class = ?', b)) remove(id);
           query('DELETE FROM skipped WHERE class = ?', b);
+          quizzes.removeClass(b);
           query('DELETE FROM classes WHERE id = ?', b);
         });
         return reply({ ok: true });
@@ -752,6 +788,12 @@ function reply(body, status = 200, setCookieHeader = null) {
   if (setCookieHeader) headers['set-cookie'] = setCookieHeader;
   return new Response(JSON.stringify(body), { status, headers });
 }
+
+/** A photo of a sheet, which only the teacher is ever sent. */
+const picture = (data) =>
+  new Response(data, {
+    headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...OPEN_TO_APP },
+  });
 
 const setCookie = (name, value, seconds, sameSite, secure) =>
   `${name}=${value}; Path=/api; Max-Age=${seconds}; HttpOnly; SameSite=${sameSite}${secure ? '; Secure' : ''}`;

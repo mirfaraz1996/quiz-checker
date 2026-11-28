@@ -1,6 +1,6 @@
-# Class page for QR attendance
+# Class page for QR attendance and quizzes
 
-Runs on Cloudflare Workers with one SQLite Durable Object. Setup and daily use are in **Part 7** of the main
+Runs on Cloudflare Workers with one SQLite Durable Object. Setup and daily use are in **Parts 7 and 8** of the main
 `README.md` one folder up.
 
 - Worker name: `qr-attendance`

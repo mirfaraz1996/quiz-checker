@@ -1,8 +1,9 @@
-// The teacher's website: today, classes, history, and the setting up.
+// The teacher's website: today, classes, quizzes, history, and the setting up.
 
 import { action, api, avatar, careful, clock, DAYS, download, h, half, hue, icon, lasting, niceDate, paint, plural, range, remember, ring, router, screen, shortDate, timeOf, toast } from './ui.js';
 import { addDays, dayPlan, focus, isoDate, minuteOf, missed, mondayOf, totals, weekday } from './plan.js';
 import { livePage, qr } from './live.js';
+import { quizScreens } from './quizzes.js';
 
 const app = document.getElementById('app');
 
@@ -53,6 +54,7 @@ function shell(active, { title, subtitle, back, actions, open }, ...content) {
   const nav = [
     ['today', '#', 'today', 'Today'],
     ['classes', '#classes', 'classes', 'Classes'],
+    ['quizzes', '#quizzes', 'quiz', 'Quizzes'],
     ['history', '#history', 'history', 'History'],
   ];
   const item = ([key, hash, picture, label]) => link(hash, { class: active === key ? 'side-link on' : 'side-link', 'aria-current': active === key ? 'page' : false }, icon(picture), h('span', null, label));
@@ -200,7 +202,7 @@ async function signIn() {
         { class: 'welcome' },
         logo('large'),
         h('h1', null, 'PocketUni'),
-        h('p', { class: 'welcome-sub' }, 'Class attendance'),
+        h('p', { class: 'welcome-sub' }, 'Class attendance and quizzes'),
         h(
           'ol',
           null,
@@ -1234,15 +1236,21 @@ async function phonePage() {
 
 // ---------- which screen ----------
 
+const quizzes = quizScreens({ app, shell, segmented, searchBox, matches, go, link, load, openOf });
+
 function render() {
   screen.leave();
   const mine = screen.id;
-  const [name, id] = location.hash.slice(1).split('/');
+  const [name, id, sub] = location.hash.slice(1).split('/');
   const pages = {
     class: id && (() => classPage(id)),
     session: id && (() => sessionPage(id)),
     live: id && (() => livePage(app, id)),
     classes: classesPage,
+    quizzes: quizzes.quizzesPage,
+    quiz: id && (() => quizzes.quizPage(id)),
+    collect: id && (() => quizzes.collectPage(id)),
+    paper: id && sub && (() => quizzes.paperPage(id, decodeURIComponent(sub))),
     history: () => historyPage(['sap', 'missed'].includes(id) ? id : 'all'),
     upload: uploadPage,
     add: addPage,

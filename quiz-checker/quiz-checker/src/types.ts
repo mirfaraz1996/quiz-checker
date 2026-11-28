@@ -16,6 +16,8 @@ export interface Section {
   color?: string;
   /** Made-up data for trying the app out. */
   sample?: boolean;
+  /** The class on the class page its quizzes were last sent to. */
+  pageClass?: string;
 }
 
 export interface Quiz {
@@ -31,6 +33,53 @@ export interface Quiz {
   partBMax: number;
   /** Accepted letters per question, e.g. "C" or "BD". "" = not set. */
   key: string[];
+  /** Set once the quiz is on the class page, where students send their sheets. */
+  online?: OnlineQuiz;
+}
+
+/** The three sheets the class page keeps after finalizing, by student number. */
+export interface Kept {
+  best: string | null;
+  average: string | null;
+  worst: string | null;
+}
+
+/** What this phone knows about a quiz on the class page. */
+export interface OnlineQuiz {
+  /** The class page's class. */
+  class: string;
+  className: string;
+  /** Pages in each sheet. */
+  pages: number;
+  /** What was last sent there, to notice later changes. */
+  sent: string;
+  /** The class page's student list at the last look. */
+  students: QrStudent[];
+  open: boolean;
+  finalized: boolean;
+  /** Students can see their own marks. */
+  released: boolean;
+  picks: Kept | null;
+  /** When the photos that are not kept are deleted. */
+  deletes: number | null;
+  /** When the results were last fetched. */
+  fetched: number;
+  /** The class page no longer has this quiz. */
+  gone?: boolean;
+}
+
+/** What still stands between a sheet on the class page and its final mark. */
+export type Need = 'reading' | 'check' | 'written';
+
+/** A sheet whose marks come from the class page. It is changed there, not here. */
+export interface WebSheet {
+  /** The student's number on the class page. */
+  no: string;
+  how: 'student' | 'teacher';
+  at: number;
+  needs: Need[];
+  /** The pages the class page still has a photo of. */
+  photos: number[];
 }
 
 export interface Answer {
@@ -60,6 +109,10 @@ export interface Submission {
   reviewed: boolean;
   gridMissing: boolean;
   createdAt: number;
+  /** Present for results fetched from the class page. */
+  web?: WebSheet;
+  /** For a sheet scanned here: the class page's number of the student it is for. */
+  to?: string;
 }
 
 export interface Settings {

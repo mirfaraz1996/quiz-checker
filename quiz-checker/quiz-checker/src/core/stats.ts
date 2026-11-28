@@ -1,20 +1,19 @@
 /** Numbers behind the dashboards. */
 import type { Database, Quiz, Section, Student, Submission } from '../types';
-import { isCorrect, keyComplete, matches, mcqScore, totalMax, totalScore } from './grade';
+import { isCorrect, keyComplete, matches, mcqScore, totalMax, totalScore, unconfirmed } from './grade';
 
 /** Percentage for a finished sheet, or null while the key or written marks are missing. */
 export function percent(quiz: Quiz, s: Submission): number | null {
-  if (!keyComplete(quiz) || (quiz.partBMax > 0 && s.partB === null) || !totalMax(quiz)) return null;
+  if (!keyComplete(quiz) || unconfirmed(s) || (quiz.partBMax > 0 && s.partB === null) || !totalMax(quiz)) return null;
   return (totalScore(quiz, s) / totalMax(quiz)) * 100;
 }
 
 /** Like percent, but falls back to the boxes alone so there is something to show early. */
 export function provisional(quiz: Quiz, s: Submission): { value: number; max: number; partial: boolean } | null {
-  if (!keyComplete(quiz)) return null;
-  const partial = quiz.partBMax > 0 && s.partB === null;
-  return partial
-    ? { value: mcqScore(quiz, s.answers), max: Math.round(quiz.questions * quiz.marksPerQuestion * 100) / 100, partial }
-    : { value: totalScore(quiz, s), max: totalMax(quiz), partial };
+  if (!keyComplete(quiz) || s.web?.needs.includes('reading')) return null;
+  if (quiz.partBMax > 0 && s.partB === null)
+    return { value: mcqScore(quiz, s.answers), max: Math.round(quiz.questions * quiz.marksPerQuestion * 100) / 100, partial: true };
+  return { value: totalScore(quiz, s), max: totalMax(quiz), partial: unconfirmed(s) };
 }
 
 export const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
@@ -41,7 +40,9 @@ export function quizStats(quiz: Quiz, subs: Submission[], passPercent: number) {
   };
 }
 
-export function questionStats(quiz: Quiz, subs: Submission[]) {
+export function questionStats(quiz: Quiz, all: Submission[]) {
+  // A sheet nobody has read yet says nothing about any question.
+  const subs = all.filter((s) => !s.web?.needs.includes('reading'));
   return Array.from({ length: quiz.questions }, (_, q) => {
     const counts: Record<string, number> = { '': 0 };
     for (const l of 'ABCDE'.slice(0, quiz.options)) counts[l] = 0;
@@ -51,7 +52,7 @@ export function questionStats(quiz: Quiz, subs: Submission[]) {
       counts[letter] = (counts[letter] ?? 0) + 1;
       if (isCorrect(letter, quiz.key[q] ?? '')) right++;
     }
-    return { q, key: quiz.key[q] ?? '', counts, right, correct: subs.length ? (right / subs.length) * 100 : 0 };
+    return { q, key: quiz.key[q] ?? '', counts, right, correct: subs.length ? (right / subs.length) * 100 : 0, sheets: subs.length };
   });
 }
 

@@ -3,12 +3,15 @@ import { useState } from 'preact/hooks';
 import { haptic } from '../device';
 import { keyComplete } from '../core/grade';
 import { isNative, scanWithCamera } from '../native';
-import { readKeySheet, readStudentSheets } from '../scan';
+import { readKeySheet, readOneSheet, readStudentSheets } from '../scan';
+import { inRoster, notSent } from '../core/online';
+import type { QrStudent } from '../core/qr';
 import { db, update } from '../store';
 import type { Quiz } from '../types';
 import { Icon } from './icons';
 import type { Nav } from './nav';
 import { openSheet, setCover, showToast } from './overlay';
+import { Avatar, Search } from './parts';
 import { openClassForm, openQuizForm } from './forms';
 import { needsCheck } from './queries';
 import { sectionColor } from './theme';
@@ -103,8 +106,70 @@ async function markSheets(nav: Nav, quiz: Quiz, urls: string[]) {
   }
 }
 
+/** Scans the sheet of one student who has not sent theirs, and opens it to be checked. */
+export function scanFor(nav: Nav, quiz: Quiz, student: QrStudent) {
+  const section = db.sections.find((s) => s.id === quiz.sectionId)!;
+  const who = inRoster(section, student) ?? { name: student.name, roll: student.reg || student.no };
+  openSheet(`Scan ${who.name}’s sheet`, (close) => (
+    <>
+      <Capture
+        onPages={async (urls) => {
+          close();
+          progressCover('Reading the sheet', 0, 0);
+          try {
+            const sheet = await readOneSheet(urls, quiz, { name: who.name, roll: who.roll, to: student.no }, (p, n) => progressCover('Reading the sheet', p, n));
+            await update((d) => d.submissions.push(sheet));
+            setCover(null);
+            haptic('success');
+            nav.tab('classes', { name: 'section', id: section.id }, { name: 'quiz', id: quiz.id }, { name: 'review', id: sheet.id, queue: [sheet.id] });
+          } catch (e) {
+            setCover(null);
+            haptic('warning');
+            showToast((e as Error).message);
+          } finally {
+            release(urls);
+          }
+        }}
+      />
+      <p class="hint">Scan every page of this one sheet, the answer table included.</p>
+    </>
+  ));
+}
+
+/** For a quiz on the class page: whose sheet is about to be scanned. */
+function NotSentPicker({ nav, quiz, close, several }: { nav: Nav; quiz: Quiz; close: () => void; several: () => void }) {
+  const [query, setQuery] = useState('');
+  const missing = notSent(db, quiz);
+  const q = query.trim().toLowerCase();
+  const list = missing.filter((s) => `${s.name} ${s.no} ${s.reg}`.toLowerCase().includes(q));
+  return (
+    <>
+      <p class="muted">
+        {missing.length ? 'Whose sheet is it? These students have not sent one.' : quiz.online!.students.length ? 'Every student has a sheet.' : 'Get the results first, to see who has not sent a sheet.'}
+      </p>
+      {missing.length > 7 && <Search value={query} placeholder="Search name or number" onChange={setQuery} />}
+      {list.length > 0 && (
+        <div class="group picklist">
+          {list.map((s) => (
+            <button key={s.no} class="row" onClick={() => (haptic(), close(), setTimeout(() => scanFor(nav, quiz, s), 80))}>
+              <Avatar name={s.name} size={34} />
+              <span class="row-main">
+                <span>{s.name}</span>
+                <small>{s.reg || s.no}</small>
+              </span>
+              <Icon name="scan" size={18} />
+            </button>
+          ))}
+        </div>
+      )}
+      <button class="btn plain" onClick={several}>Scan several at once</button>
+    </>
+  );
+}
+
 function ScanPicker({ nav, quizId, close }: { nav: Nav; quizId?: string; close: () => void }) {
   const [picked, setPicked] = useState(quizId);
+  const [stack, setStack] = useState(false);
   const quiz = db.quizzes.find((q) => q.id === picked);
   if (!quiz) {
     const recent = [...db.quizzes].sort((a, b) => b.date.localeCompare(a.date));
@@ -139,11 +204,20 @@ function ScanPicker({ nav, quizId, close }: { nav: Nav; quizId?: string; close: 
     );
   }
   const section = db.sections.find((s) => s.id === quiz.sectionId)!;
+  const online = quiz.online && !quiz.online.gone;
   return (
     <>
       <p class="muted">
         <strong>{quiz.title}</strong>, {section.name}
       </p>
+      {online && !stack ? <NotSentPicker nav={nav} quiz={quiz} close={close} several={() => setStack(true)} /> : <Stack nav={nav} quiz={quiz} close={close} />}
+    </>
+  );
+}
+
+function Stack({ nav, quiz, close }: { nav: Nav; quiz: Quiz; close: () => void }) {
+  return (
+    <>
       {!keyComplete(quiz) && (
         <button class="notice" onClick={() => (close(), nav.open({ name: 'key', id: quiz.id }))}>
           <Icon name="key" size={18} /> The answer key is not set yet. Tap to set it, or scan now and set it later.

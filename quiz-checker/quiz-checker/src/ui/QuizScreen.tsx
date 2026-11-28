@@ -12,7 +12,8 @@ import { useNav } from './nav';
 import { actions, confirmSheet, openSheet, showToast } from './overlay';
 import { Avatar, Chips, Empty, formatMark, NavButton, Pager, Ring, Screen, Search, Segmented, SwipeRow } from './parts';
 import { addByHand, checkQueue, exportCsv, needsCheck, plural, sectionOf, subsOf } from './queries';
-import { openScan } from './ScanFlow';
+import { openScan, scanFor } from './ScanFlow';
+import { keptAs, KeptSheets, OnlineCard, openCollect, useResults, waitingFor } from './online/Online';
 import { niceDate, sectionColor } from './theme';
 
 type View = 'results' | 'questions' | 'key';
@@ -29,7 +30,9 @@ export function QuizScreen({ id }: { id: string }) {
   const quiz = db.quizzes.find((q) => q.id === id);
   const [state, setState] = useState(() => remembered.get(id) ?? { view: 'results' as View, filter: 'all' as Filter, sort: 'roll' as Sort });
   const [query, setQuery] = useState('');
+  const results = useResults(quiz);
   if (!quiz) return <Screen title="Quiz removed">{null}</Screen>;
+  const online = quiz.online && !quiz.online.gone;
   const set = (change: Partial<typeof state>) => {
     const next = { ...state, ...change };
     remembered.set(id, next);
@@ -42,11 +45,13 @@ export function QuizScreen({ id }: { id: string }) {
   const waiting = checkQueue(id);
   const ready = keyComplete(quiz);
   const listed = section.roster.filter((r) => subs.some((s) => matches(r, s))).length;
+  const handed = subs.filter((s) => s.web).length;
 
   const review = (sheet: string, queue?: string[]) => nav.open({ name: 'review', id: sheet, queue });
 
   const deleteQuiz = async () => {
-    if (!(await confirmSheet(`Delete ${quiz.title}?`, `Its ${plural(subs.length, 'marked sheet')} will be removed too.`, 'Delete quiz'))) return;
+    const note = quiz.online && !quiz.online.gone ? ' The class page keeps its own copy.' : '';
+    if (!(await confirmSheet(`Delete ${quiz.title}?`, `Its ${plural(subs.length, 'marked sheet')} will be removed from this phone.${note}`, 'Delete quiz'))) return;
     nav.back();
     setTimeout(() => removeQuiz(id), 360);
   };
@@ -59,6 +64,8 @@ export function QuizScreen({ id }: { id: string }) {
         detail: s.id === section.id ? 'This class' : 'Same questions and key',
         run: () => {
           const copy = { ...quiz, id: newId(), sectionId: s.id, title: s.id === section.id ? `${quiz.title} copy` : quiz.title, key: [...quiz.key] };
+          // The copy is a new quiz, not yet on the class page.
+          delete copy.online;
           update((d) => d.quizzes.push(copy));
           showToast(`Copied to ${s.name}`, { label: 'Open', run: () => nav.tab('classes', { name: 'section', id: s.id }, { name: 'quiz', id: copy.id }) });
         },
@@ -80,7 +87,9 @@ export function QuizScreen({ id }: { id: string }) {
     actions(quiz.title, [
       { label: 'Export marks', detail: 'Spreadsheet file', icon: 'share', run: () => exportCsv(`${section.name} ${quiz.title}.csv`, quizCsv(db, quiz)) },
       { label: 'Share summary', icon: 'chart', run: summary },
-      { label: 'Add a sheet by hand', icon: 'plus', run: () => review(addByHand(quiz)) },
+      ...(section.sample ? [] : [{ label: 'Collect from students', detail: 'They send photos to your class page', icon: 'scan' as const, run: () => openCollect(id) }]),
+      // The class page takes a sheet only with its picture.
+      ...(online ? [] : [{ label: 'Add a sheet by hand', icon: 'plus' as const, run: () => review(addByHand(quiz)) }]),
       { label: 'Quiz settings', icon: 'edit', run: () => openQuizForm(nav, { quiz }) },
       { label: 'Copy this quiz', icon: 'copy', run: duplicate },
       { label: 'Delete quiz', icon: 'trash', danger: true, run: deleteQuiz },
@@ -94,14 +103,20 @@ export function QuizScreen({ id }: { id: string }) {
       action={<NavButton icon="more" label="Quiz options" onClick={menu} />}
       footer={
         <div class="pair">
-          {waiting.length > 0 && (
-            <button class="btn plain" onClick={() => (haptic(), review(waiting[0], waiting))}>
-              Check {waiting.length}
+          {online ? (
+            <button class="btn plain" disabled={results.busy} onClick={() => (haptic(), results.get())}>
+              {results.busy ? 'Getting' : 'Get results'}
             </button>
+          ) : (
+            waiting.length > 0 && (
+              <button class="btn plain" onClick={() => (haptic(), review(waiting[0], waiting))}>
+                Check {waiting.length}
+              </button>
+            )
           )}
           <button class="btn primary" onClick={() => (haptic('bump'), openScan(nav, id))}>
             <Icon name="scan" size={20} />
-            Scan sheets
+            {online ? 'Scan a missing one' : 'Scan sheets'}
           </button>
         </div>
       }
@@ -113,9 +128,15 @@ export function QuizScreen({ id }: { id: string }) {
         </Ring>
         <dl>
           <div>
-            <dt>Marked</dt>
+            <dt>{online ? 'Sent in' : 'Marked'}</dt>
             {/* Sheets from people who are not on the class list are shown separately. */}
-            <dd>{section.roster.length ? `${listed} of ${section.roster.length}${stats.sheets > listed ? `, ${stats.sheets - listed} unmatched` : ''}` : stats.sheets}</dd>
+            <dd>
+              {online
+                ? `${handed} of ${quiz.online!.students.length}`
+                : section.roster.length
+                  ? `${listed} of ${section.roster.length}${stats.sheets > listed ? `, ${stats.sheets - listed} unmatched` : ''}`
+                  : stats.sheets}
+            </dd>
           </div>
           <div>
             <dt>Passed</dt>
@@ -127,6 +148,21 @@ export function QuizScreen({ id }: { id: string }) {
           </div>
         </dl>
       </div>
+
+      {quiz.online && <OnlineCard quiz={quiz} trouble={results.trouble} />}
+      {!quiz.online && !section.sample && !subs.length && (
+        <div class="group">
+          <button class="row" onClick={() => (haptic(), openCollect(id))}>
+            <Icon name="scan" />
+            <span class="row-main">
+              <span>Collect from students</span>
+              <small>They photograph their own sheets</small>
+            </span>
+            <Icon name="next" size={16} />
+          </button>
+        </div>
+      )}
+      <KeptSheets quiz={quiz} />
 
       {!ready && (
         <button class="notice" onClick={() => nav.open({ name: 'key', id })}>
@@ -168,12 +204,22 @@ function Results(props: {
   const nav = useNav();
   const { quiz, section, subs, filter, sort, query } = props;
   const pass = settings().passPercent;
-  const missing = section.roster.filter((r) => !subs.some((s) => matches(r, s))).sort(byRoll);
+  const online = !!quiz.online && !quiz.online.gone;
+  // For a quiz on the class page, its list says who is still to send a sheet.
+  const missing: { name: string; roll: string; no?: string }[] = (
+    online ? waitingFor(quiz).map((s) => ({ no: s.no, name: s.name, roll: s.reg || s.no })) : section.roster.filter((r) => !subs.some((s) => matches(r, s)))
+  ).sort(byRoll);
 
   if (!subs.length && filter !== 'missing')
     return (
-      <Empty icon="scan" title="No sheets yet" text="Tap Scan sheets and photograph the whole stack. Names and answers are read for you.">
-        {missing.length > 0 && <button class="btn plain" onClick={() => props.set({ filter: 'missing' })}>Show the class list</button>}
+      <Empty
+        icon="scan"
+        title="No sheets yet"
+        text={online ? 'Sheets show up here as students send them. Marks follow once your computer has read them.' : 'Tap Scan sheets and photograph the whole stack. Names and answers are read for you.'}
+      >
+        {missing.length > 0 && (
+          <button class="btn plain" onClick={() => props.set({ filter: 'missing' })}>{online ? 'Show who has not sent one' : 'Show the class list'}</button>
+        )}
       </Empty>
     );
 
@@ -224,7 +270,7 @@ function Results(props: {
           { value: 'check', label: 'To check', count: subs.filter(is.check).length },
           { value: 'passed', label: 'Passed', count: subs.filter(is.passed).length },
           { value: 'failed', label: 'Failed', count: subs.filter(is.failed).length },
-          { value: 'missing', label: 'Missing', count: missing.length },
+          { value: 'missing', label: online ? 'Not sent' : 'Missing', count: missing.length },
         ]}
         value={filter}
         onChange={(f) => props.set({ filter: f })}
@@ -236,10 +282,12 @@ function Results(props: {
               key={r.roll + r.name}
               class="row"
               onClick={() =>
-                actions(r.name, [
-                  { label: 'Scan their sheet', icon: 'scan', run: () => openScan(nav, quiz.id) },
-                  { label: 'Enter marks by hand', icon: 'edit', run: () => nav.open({ name: 'review', id: addByHand(quiz, r) }) },
-                ])
+                online
+                  ? (haptic(), scanFor(nav, quiz, quiz.online!.students.find((s) => s.no === r.no)!))
+                  : actions(r.name, [
+                      { label: 'Scan their sheet', icon: 'scan', run: () => openScan(nav, quiz.id) },
+                      { label: 'Enter marks by hand', icon: 'edit', run: () => nav.open({ name: 'review', id: addByHand(quiz, r) }) },
+                    ])
               }
             >
               <Avatar name={r.name} />
@@ -247,7 +295,7 @@ function Results(props: {
                 <span>{r.name}</span>
                 <small>{r.roll}</small>
               </span>
-              <Icon name="plus" size={18} />
+              <Icon name={online ? 'scan' : 'plus'} size={18} />
             </button>
           ))}
         </div>
@@ -256,16 +304,18 @@ function Results(props: {
           {list.map((s) => {
             const score = provisional(quiz, s);
             const problems = issues(s, subs, section);
-            if (quiz.partBMax > 0 && s.partB === null) problems.push('Written marks missing');
+            if (online && !s.web) problems.unshift('Not on the class page yet');
+            if (quiz.partBMax > 0 && s.partB === null && !s.web?.needs.includes('reading')) problems.push('Written marks missing');
             const p = percent(quiz, s);
-            return (
-              <SwipeRow key={s.id} onDelete={() => remove(s)}>
-                <button class="row" onClick={() => nav.open({ name: 'review', id: s.id, queue: list.map((x) => x.id) })}>
+            const kept = s.web && keptAs(quiz, s.web.no);
+            const row = (
+                <button key={s.id} class="row" onClick={() => nav.open({ name: 'review', id: s.id, queue: list.map((x) => x.id) })}>
                   <Avatar name={s.name} />
                   <span class="row-main">
                     <span>{s.name || 'Name not read'}</span>
                     {problems.length ? <small class="warn">{problems.join(', ')}</small> : <small>{s.roll}</small>}
                   </span>
+                  {kept && <em class="tag good">{kept}</em>}
                   <span class={`score ${p !== null && p < pass ? 'low' : ''} ${score?.partial ? 'partial' : ''}`}>
                     {score ? (
                       <>
@@ -277,14 +327,15 @@ function Results(props: {
                     )}
                   </span>
                 </button>
-              </SwipeRow>
             );
+            // A result from the class page would only come back if swiped away.
+            return s.web ? row : <SwipeRow key={s.id} onDelete={() => remove(s)}>{row}</SwipeRow>;
           })}
         </div>
       )}
       {(filter === 'missing' ? !missing.filter(found).length : !list.length) && (
         <p class="muted center">
-          {q ? `Nothing matches “${query}”.` : filter === 'check' ? 'Nothing left to check.' : filter === 'missing' ? 'Everyone on the class list has a sheet.' : 'No sheets in this group.'}
+          {q ? `Nothing matches “${query}”.` : filter === 'check' ? 'Nothing left to check here.' : filter === 'missing' ? 'Everyone on the class list has a sheet.' : 'No sheets in this group.'}
         </p>
       )}
     </>
@@ -294,9 +345,9 @@ function Results(props: {
 function Questions({ quiz, subs }: { quiz: Quiz; subs: Submission[] }) {
   const [open, setOpen] = useState<number | null>(null);
   const [order, setOrder] = useState<'number' | 'hard'>('number');
-  if (!subs.length || !keyComplete(quiz))
-    return <Empty icon="chart" title="No question results yet" text="Set the answer key and scan sheets to see which questions were hard." />;
   const stats = questionStats(quiz, subs);
+  if (!stats[0]?.sheets || !keyComplete(quiz))
+    return <Empty icon="chart" title="No question results yet" text="Set the answer key and collect or scan sheets to see which questions were hard." />;
   if (order === 'hard') stats.sort((a, b) => a.correct - b.correct);
   const everyone = 'ABCDE'.slice(0, quiz.options);
 
@@ -332,7 +383,7 @@ function Questions({ quiz, subs }: { quiz: Quiz; subs: Submission[] }) {
                     {[...everyone, ''].map((letter) => (
                       <div key={letter} class={letter && s.key.includes(letter) ? 'correct' : ''}>
                         <span>{letter || 'Blank'}</span>
-                        <Bar percent={((s.counts[letter] ?? 0) / subs.length) * 100} tone={letter && s.key.includes(letter) ? 'good' : 'soft'} />
+                        <Bar percent={((s.counts[letter] ?? 0) / s.sheets) * 100} tone={letter && s.key.includes(letter) ? 'good' : 'soft'} />
                         <b>{s.counts[letter] ?? 0}</b>
                       </div>
                     ))}

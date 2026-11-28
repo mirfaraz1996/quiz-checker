@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PocketUni student list",
   "short_name": "PocketUni",
-  "version": "4.4.0",
+  "version": "4.5.0",
   "description": "Reads the student table on the page you are looking at and shows it as codes for PocketUni to scan.",
   "minimum_chrome_version": "102",
   "permissions": ["activeTab", "scripting", "storage"],

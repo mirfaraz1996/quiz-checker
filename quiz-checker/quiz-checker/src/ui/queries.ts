@@ -15,7 +15,8 @@ export const quizzesOf = (sectionId: string) =>
 
 /** Something is unsure, or the written part still has no marks. */
 export const needsCheck = (s: Submission, quiz: Quiz, section: Section, others = subsOf(quiz.id)) =>
-  issues(s, others, section).length > 0 || (quiz.partBMax > 0 && s.partB === null);
+  // Results from the class page are checked there.
+  !s.web && (issues(s, others, section).length > 0 || (quiz.partBMax > 0 && s.partB === null));
 
 /** Ids of sheets waiting for the teacher, newest quiz first. */
 export function checkQueue(quizId?: string): string[] {

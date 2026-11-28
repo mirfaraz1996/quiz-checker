@@ -9,7 +9,9 @@ export class Attendance extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.handle = createApp({
-      query: (sql, ...values) => ctx.storage.sql.exec(sql, ...values).toArray(),
+      // Photos are stored as they are; the database wants their bytes in a buffer of their own.
+      query: (sql, ...values) =>
+        ctx.storage.sql.exec(sql, ...values.map((v) => (v instanceof Uint8Array ? v.slice().buffer : v))).toArray(),
       transaction: (run) => ctx.storage.transactionSync(run),
       passcode: () => env.TEACHER_PASSCODE,
     });

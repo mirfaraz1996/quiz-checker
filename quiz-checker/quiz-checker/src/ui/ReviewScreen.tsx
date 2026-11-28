@@ -2,14 +2,19 @@
 import { useEffect, useState } from 'preact/hooks';
 import { byRoll, isCorrect, issues, keyComplete, matches, mcqMax, mcqScore, totalMax, totalScore } from '../core/grade';
 import { normalise } from '../core/names';
+import { inRoster, targetOf } from '../core/online';
+import { provisional } from '../core/stats';
 import { haptic } from '../device';
+import { ApiError } from '../qr/api';
+import { sendSheet } from '../quiz/actions';
 import { db, removeWithUndo, update } from '../store';
 import type { PageImage, Quiz, Section, Submission } from '../types';
 import { openStudentForm } from './forms';
 import { drag } from './gestures';
 import { Icon } from './icons';
 import { useNav } from './nav';
-import { actions, openSheet, showToast } from './overlay';
+import { actions, openSheet, setCover, showToast } from './overlay';
+import { WebSheet } from './online/Sheet';
 import { Avatar, Crop, Field, formatMark, NavButton, PenScore, Screen, Search, usePage } from './parts';
 import { needsCheck, sectionOf, subsOf } from './queries';
 import { openViewer } from './Viewer';
@@ -45,6 +50,63 @@ export function ReviewScreen({ id, queue }: { id: string; queue?: string[] }) {
   const step = (n: number) => list[at + n] && go(list[at + n], n > 0 ? 'right' : 'left');
 
   const waiting = [...list.slice(at + 1), ...list.slice(0, at)].find((x) => needsCheck(db.submissions.find((s) => s.id === x)!, quiz, section));
+  /** A sheet scanned here for a quiz on the class page goes there, under its student. */
+  const toPage = !sub.web && !!quiz.online && !quiz.online.gone;
+  const target = toPage ? targetOf(quiz, section, sub) : undefined;
+  const replaces = !!target && subsOf(quiz.id).some((s) => s.web?.no === target.no);
+
+  const save = async () => {
+    if (!target) return openStudentPicker(sub, quiz, section);
+    haptic('bump');
+    const following = list.slice(at + 1).find((x) => db.submissions.some((s) => s.id === x && !s.web));
+    // Pressing the button says the sheet has been looked at.
+    await update(() => {
+      sub.reviewed = !sub.gridMissing || sub.answers.some((a) => a.letter);
+      if (sub.reviewed) sub.answers.forEach((a) => (a.check = false));
+    });
+    setCover(() => (
+      <div class="layer scanning" role="status">
+        <i class="spinner" />
+        <h2>Saving to the class page</h2>
+        <p>{target.name}</p>
+      </div>
+    ));
+    try {
+      // Moving on first, so that this screen is not left without its sheet.
+      await sendSheet(sub.id, {
+        // The notice on this screen said so before the button was pressed.
+        replace: replaces,
+        arrived: () => {
+          if (following) return go(following, 'right');
+          nav.back();
+          return new Promise((done) => setTimeout(done, 360));
+        },
+      });
+      setCover(null);
+      haptic('success');
+      showToast('Saved to the class page. The pictures are no longer on this phone.');
+    } catch (e) {
+      setCover(null);
+      haptic('warning');
+      const newer = (e as ApiError).reason === 'replace';
+      openSheet(newer ? 'A newer sheet has arrived' : 'Not saved to the class page', (close) => (
+        <>
+          <p class="muted">
+            {(e as Error).message}
+            {!newer && ' The sheet is kept on this phone, so you can try again.'}
+          </p>
+          <button class="btn primary" onClick={close}>OK</button>
+        </>
+      ));
+    }
+  };
+
+  if (sub.web)
+    return (
+      <div class="screen-swipe" {...swipeOver(step)}>
+        <WebSheet key={current} sub={sub} quiz={quiz} section={section} at={at} count={list.length} step={step} from={from} />
+      </div>
+    );
 
   const confirm = () => {
     haptic('success');
@@ -90,18 +152,8 @@ export function ReviewScreen({ id, queue }: { id: string; queue?: string[] }) {
     showToast('Made a separate sheet. It is next in line.');
   };
 
-  const swipe = drag({
-    axis: 'x',
-    start: (e) => !(e.target as HTMLElement).closest('[data-noswipe], input, textarea, select'),
-    move: () => {},
-    end: (dx, _, vx) => {
-      if (dx < -70 || vx < -0.45) step(1);
-      else if (dx > 70 || vx > 0.45) step(-1);
-    },
-  });
-
   return (
-    <div class="screen-swipe" {...swipe}>
+    <div class="screen-swipe" {...swipeOver(step)}>
       <Screen
         key={current}
         class={`review ${from ? 'from-' + from : ''}`}
@@ -122,10 +174,17 @@ export function ReviewScreen({ id, queue }: { id: string; queue?: string[] }) {
         footer={
           <div class="reviewbar">
             <button class="round" aria-label="Previous sheet" disabled={at <= 0} onClick={() => step(-1)}><Icon name="back" size={22} /></button>
-            <button class="btn primary" onClick={confirm}>
-              <Icon name="check" size={20} />
-              {waiting ? 'Looks good, next' : 'Looks good'}
-            </button>
+            {toPage ? (
+              <button class="btn primary" onClick={save}>
+                <Icon name="check" size={20} />
+                {target ? 'Save to class page' : 'Choose the student'}
+              </button>
+            ) : (
+              <button class="btn primary" onClick={confirm}>
+                <Icon name="check" size={20} />
+                {waiting ? 'Looks good, next' : 'Looks good'}
+              </button>
+            )}
             <button class="round" aria-label="Next sheet" disabled={at >= list.length - 1} onClick={() => step(1)}><Icon name="next" size={22} /></button>
           </div>
         }
@@ -142,16 +201,42 @@ export function ReviewScreen({ id, queue }: { id: string; queue?: string[] }) {
   );
 }
 
+const swipeOver = (step: (n: number) => void) =>
+  drag({
+    axis: 'x',
+    start: (e) => !(e.target as HTMLElement).closest('[data-noswipe], input, textarea, select'),
+    move: () => {},
+    end: (dx, _, vx) => {
+      if (dx < -70 || vx < -0.45) step(1);
+      else if (dx > 70 || vx > 0.45) step(-1);
+    },
+  });
+
 function Sheet({ sub, quiz, section, onSplit }: { sub: Submission; quiz: Quiz; section: Section; onSplit: (p: PageImage) => void }) {
   const front = sub.pages[0];
   const url = usePage(front?.id);
   const ready = keyComplete(quiz);
-  const problems = issues(sub, subsOf(quiz.id), section);
+  const found = issues(sub, subsOf(quiz.id), section);
   const listed = section.roster.find((r) => matches(r, sub));
+  const toPage = !!quiz.online && !quiz.online.gone;
+  const target = toPage ? targetOf(quiz, section, sub) : undefined;
+  const replaces = !!target && subsOf(quiz.id).some((s) => s.web?.no === target.no);
+  // The sheet being replaced is not a second one for the same student.
+  const problems = replaces ? found.filter((p) => p !== 'Same roll number as another sheet') : found;
 
   return (
     <>
-      {problems.length > 0 && (
+      {toPage && (
+        <p class="notice info">
+          <Icon name="alert" size={18} />
+          {!target
+            ? 'Choose which student on the class page this sheet is from.'
+            : replaces
+              ? 'The class page already has a sheet from this student. Saving this one replaces it.'
+              : 'Check it, then save it to the class page.'}
+        </p>
+      )}
+      {problems.length > 0 && !(toPage && target && problems.every((p) => p === 'Not on the class list')) && (
         <p class="notice">
           <Icon name="alert" size={18} />
           {problems.join('. ')}.
@@ -164,7 +249,7 @@ function Sheet({ sub, quiz, section, onSplit }: { sub: Submission; quiz: Quiz; s
             <Crop src={url} width={front.width} height={front.height} box={sub.header} label="Name line on the sheet" />
           </button>
         )}
-        <button class="row" onClick={() => openStudentPicker(sub, section)}>
+        <button class="row" onClick={() => openStudentPicker(sub, quiz, section)}>
           <Avatar name={sub.name} />
           <span class="row-main">
             <span>{sub.name || 'Choose the student'}</span>
@@ -346,8 +431,52 @@ function AnswerPicker({ subId, start, close }: { subId: string; start: number; c
   );
 }
 
-function openStudentPicker(sub: Submission, section: Section) {
-  openSheet('Whose sheet is this?', (close) => <StudentPicker sub={sub} section={section} close={close} />);
+function openStudentPicker(sub: Submission, quiz: Quiz, section: Section) {
+  openSheet('Whose sheet is this?', (close) =>
+    quiz.online && !quiz.online.gone ? (
+      <PagePicker sub={sub} quiz={quiz} section={section} close={close} />
+    ) : (
+      <StudentPicker sub={sub} section={section} close={close} />
+    ),
+  );
+}
+
+/** The students of the class page, for a sheet that is going there. */
+function PagePicker({ sub, quiz, section, close }: { sub: Submission; quiz: Quiz; section: Section; close: () => void }) {
+  const [query, setQuery] = useState('');
+  const has = new Set(subsOf(quiz.id).map((s) => s.web?.no));
+  const q = query.trim().toLowerCase();
+  const chosen = targetOf(quiz, section, sub)?.no;
+  const list = [...quiz.online!.students]
+    .sort((a, b) => Number(has.has(a.no)) - Number(has.has(b.no)) || a.name.localeCompare(b.name))
+    .filter((s) => `${s.name} ${s.no} ${s.reg}`.toLowerCase().includes(q));
+  return (
+    <>
+      <Search value={query} placeholder="Search name or number" onChange={setQuery} />
+      <div class="group picklist">
+        {list.map((s) => (
+          <button
+            key={s.no}
+            class="row"
+            onClick={() => {
+              haptic('success');
+              const who = inRoster(section, s) ?? { name: s.name, roll: s.reg || s.no };
+              update(() => Object.assign(sub, { name: who.name, roll: who.roll, to: s.no }));
+              close();
+            }}
+          >
+            <Avatar name={s.name} size={34} />
+            <span class="row-main">
+              <span>{s.name}</span>
+              <small>{[s.reg || s.no, has.has(s.no) ? 'already sent one' : ''].filter(Boolean).join(', ')}</small>
+            </span>
+            {chosen === s.no && <Icon name="check" />}
+          </button>
+        ))}
+      </div>
+      {!list.length && <p class="muted center">No student on the class page matches. Get the results to refresh the list.</p>}
+    </>
+  );
 }
 
 function StudentPicker({ sub, section, close }: { sub: Submission; section: Section; close: () => void }) {

@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { matches, totalMax } from '../core/grade';
+import { inRoster, notSent } from '../core/online';
 import { history, mean, provisional, ranking } from '../core/stats';
 import { shareText } from '../share';
 import { db, settings } from '../store';
@@ -9,9 +10,11 @@ import { Icon } from './icons';
 import { useNav } from './nav';
 import { actions, showToast } from './overlay';
 import { Empty, formatMark, NavButton, Screen } from './parts';
-import { addByHand } from './queries';
+import { addByHand, plural } from './queries';
+import { scanFor } from './ScanFlow';
 import { removeStudent } from './SectionScreen';
 import { niceDate } from './theme';
+import type { Quiz } from '../types';
 
 export function StudentScreen({ id, roll, name }: { id: string; roll: string; name: string }) {
   const nav = useNav();
@@ -37,6 +40,17 @@ export function StudentScreen({ id, roll, name }: { id: string; roll: string; na
     } catch (e) {
       showToast(`Could not share: ${(e as Error).message}`);
     }
+  };
+
+  const withoutSheet = (quiz: Quiz) => {
+    if (!quiz.online || quiz.online.gone)
+      return actions(`${quiz.title}: no sheet`, [
+        { label: 'Enter marks by hand', icon: 'edit', run: () => nav.open({ name: 'review', id: addByHand(quiz, student) }) },
+      ]);
+    // The class page takes a sheet only with its picture.
+    const there = notSent(db, quiz).find((s) => inRoster(section, s) === student);
+    if (!there) return showToast('This student is not on the class page’s list for this quiz.');
+    actions(`${quiz.title}: no sheet`, [{ label: 'Scan their sheet', icon: 'scan', run: () => scanFor(nav, quiz, there) }]);
   };
 
   const menu = () =>
@@ -72,7 +86,7 @@ export function StudentScreen({ id, roll, name }: { id: string; roll: string; na
         </div>
         <div class="stat">
           <b>{results.filter((r) => r.sub).length}</b>
-          <span>of {results.length} quizzes</span>
+          <span>of {plural(results.length, 'quiz', 'quizzes')}</span>
         </div>
       </div>
       {done.length > 0 && (
@@ -93,19 +107,23 @@ export function StudentScreen({ id, roll, name }: { id: string; roll: string; na
                 <button
                   key={quiz.id}
                   class="row"
-                  onClick={() =>
-                    sub
-                      ? nav.open({ name: 'review', id: sub.id })
-                      : actions(`${quiz.title}: no sheet`, [
-                          { label: 'Enter marks by hand', icon: 'edit', run: () => nav.open({ name: 'review', id: addByHand(quiz, student) }) },
-                        ])
-                  }
+                  onClick={() => (sub ? nav.open({ name: 'review', id: sub.id }) : withoutSheet(quiz))}
                 >
                   <span class="row-main">
                     <span>{quiz.title}</span>
                     <small>
                       {niceDate(quiz.date)}
-                      {!sub ? ', no sheet' : !score ? ', set the answer key' : score.partial ? ', written marks missing' : ''}
+                      {!sub
+                        ? ', no sheet'
+                        : sub.web?.needs.includes('reading')
+                          ? ', waiting to be read'
+                          : sub.web?.needs.includes('check')
+                            ? ', to check on the class page'
+                            : !score
+                              ? ', set the answer key'
+                              : score.partial
+                                ? ', written marks missing'
+                                : ''}
                     </small>
                   </span>
                   <span class={`score ${percent !== null && percent < pass ? 'low' : ''}`}>

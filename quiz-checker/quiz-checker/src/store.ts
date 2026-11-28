@@ -101,6 +101,19 @@ export async function savePage(id: string, jpegBase64: string) {
   await writeBase64(pagePath(id), jpegBase64);
 }
 
+/** Shows a picture that is only held while the app is open. */
+export const holdPage = (id: string, url: string) => void urls.set(id, url);
+export const heldPage = (id: string) => urls.has(id);
+
+/** The saved picture itself, or null if it is gone. */
+export async function pageData(id: string): Promise<string | null> {
+  try {
+    return id.startsWith('sample:') ? null : await readBase64(pagePath(id));
+  } catch {
+    return null;
+  }
+}
+
 /** A URL for a saved page image, or null if the picture is gone (e.g. restored backup). */
 export async function pageUrl(id: string): Promise<string | null> {
   const cached = urls.get(id);

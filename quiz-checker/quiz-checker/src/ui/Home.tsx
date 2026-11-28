@@ -2,7 +2,7 @@ import { mean } from '../core/stats';
 import { clock, duration, momentOf, parseSubject, status } from '../core/timetable';
 import { me } from '../tt/actions';
 import { useNow } from '../tt/clock';
-import { keyComplete } from '../core/grade';
+import { keyComplete, unconfirmed } from '../core/grade';
 import { haptic } from '../device';
 import { db } from '../store';
 import { openClassForm, openQuizForm } from './forms';
@@ -59,6 +59,7 @@ export function Home() {
   const recent = [...db.quizzes].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
   const average = mean(db.quizzes.flatMap(percents));
   const noKey = recent.find((q) => !keyComplete(q) && subsOf(q.id).length > 0);
+  const onPage = db.submissions.filter(unconfirmed).length;
 
   const check = () => {
     haptic('bump');
@@ -104,7 +105,13 @@ export function Home() {
                 <div class="hero-number"><Icon name="check" size={46} /></div>
                 <div class="hero-text">
                   <h2>{db.submissions.length ? 'All caught up' : 'Ready to mark'}</h2>
-                  <p>{db.submissions.length ? 'Every sheet has been checked.' : 'Scan a stack of answer sheets to get started.'}</p>
+                  <p>
+                    {onPage
+                      ? `${plural(onPage, 'sheet')} still ${onPage === 1 ? 'needs' : 'need'} checking on the class page.`
+                      : db.submissions.length
+                        ? 'Every sheet has been checked.'
+                        : 'Scan a stack of answer sheets to get started.'}
+                  </p>
                 </div>
                 <button class="btn" onClick={() => openScan(nav)}>Scan sheets</button>
               </>

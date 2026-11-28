@@ -20,12 +20,21 @@ export function mcqScore(quiz: Quiz, answers: Answer[]): number {
 
 export const totalScore = (quiz: Quiz, s: Submission) => round(mcqScore(quiz, s.answers) + (s.partB ?? 0));
 
+/** A sheet on the class page that has not been read or confirmed there yet. */
+export const unconfirmed = (s: Submission) => !!s.web?.needs.some((n) => n !== 'written');
+
 /** Reasons the teacher should open this sheet. Empty means it looks fine. */
 export function issues(s: Submission, all: Submission[], section: Section): string[] {
   const out: string[] = [];
   const roll = normalise(s.roll);
   if (roll && all.some((o) => o.id !== s.id && o.quizId === s.quizId && normalise(o.roll) === roll))
     out.push('Same roll number as another sheet');
+  // Results from the class page are checked there, so only say what is left.
+  if (s.web) {
+    if (s.web.needs.includes('reading')) out.push('Waiting to be read');
+    if (s.web.needs.includes('check')) out.push('To check on the class page');
+    return out;
+  }
   if (s.reviewed) return out;
   if (s.gridMissing) out.push('Answer grid not found');
   const unsure = s.answers.filter((a) => a.check).length;
@@ -61,10 +70,10 @@ export function quizCsv(db: Database, quiz: Quiz): string {
   const subs = db.submissions.filter((s) => s.quizId === quiz.id).sort(byRoll);
   const rows = subs.map((s) => {
     const row: (string | number | null)[] = [s.roll, s.name, section.name, quiz.title];
-    row.push(graded ? mcqScore(quiz, s.answers) : null);
+    row.push(graded && !s.web?.needs.includes('reading') ? mcqScore(quiz, s.answers) : null);
     if (quiz.partBMax) row.push(s.partB);
     // A total without the written marks would look final, so leave it empty.
-    const complete = graded && (!quiz.partBMax || s.partB !== null);
+    const complete = graded && !unconfirmed(s) && (!quiz.partBMax || s.partB !== null);
     row.push(complete ? totalScore(quiz, s) : null, issues(s, subs, section).join('; '));
     for (let i = 0; i < quiz.questions; i++) row.push(s.answers[i]?.letter ?? '');
     return row;
@@ -84,7 +93,7 @@ export function gradebookCsv(db: Database, section: Section): string {
       if (k === 'name:') k = 'sheet:' + s.id;
       const person = people.get(k) ?? { roll: s.roll, name: s.name, marks: new Map() };
       people.set(k, person);
-      const complete = keyComplete(quiz) && (!quiz.partBMax || s.partB !== null);
+      const complete = keyComplete(quiz) && !unconfirmed(s) && (!quiz.partBMax || s.partB !== null);
       const mark = complete ? totalScore(quiz, s) : 'incomplete';
       person.marks.set(quiz.id, person.marks.has(quiz.id) ? 'duplicate' : mark);
     }

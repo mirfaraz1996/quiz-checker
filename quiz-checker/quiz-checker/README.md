@@ -6,8 +6,9 @@ Scan a filled answer key, scan the stack of student sheets, and get marks by sec
 Import a teachers' timetable PDF to see your classes, a countdown to the next one, and who is free.
 Mark attendance on your university's SAP page with a phone-sized screen.
 Let students mark themselves present by scanning a QR code in class, then fill SAP from the result.
-Marking and the timetable run entirely on the phone. SAP attendance talks only to your university. QR attendance needs a
-free Cloudflare account for the page the students open. No AI subscription.
+Collect quizzes from students' own phones, check them on your computer and keep only three sample sheets.
+Scanning quizzes yourself and the timetable run entirely on the phone. SAP attendance talks only to your university.
+QR attendance and collecting quizzes need a free Cloudflare account for the page the students open. No AI subscription.
 
 - **Part 1:** put the app on GitHub (once)
 - **Part 2:** build it (about 10 minutes, on GitHub's Mac)
@@ -16,6 +17,7 @@ free Cloudflare account for the page the students open. No AI subscription.
 - **Part 5:** use the timetable
 - **Part 6:** mark attendance
 - **Part 7:** QR attendance
+- **Part 8:** quizzes students send from their phones
 
 ## Part 1. Put the code on GitHub
 
@@ -303,8 +305,66 @@ or someone registered the wrong number, open the class on the class page and pre
 ### What is stored where
 
 The class page keeps your class names, times, student names and numbers, attendance (for about 200 days) and a scrambled
-id for each registered phone, in your own Cloudflare account. Ask whether your university allows that. Delete a class
-there to remove its list and attendance.
+id for each registered phone, in your own Cloudflare account. For quizzes sent there (Part 8) it also keeps answer keys,
+answers, marks and photos of sheets. Ask whether your university allows that. Delete a class there to remove its list,
+attendance and quizzes.
+
+## Part 8. Quizzes students send from their phones
+
+Students photograph their own sheets. Your computer reads them, you check and finalize, and only the best, average and
+worst sheets keep their photos. This uses the class page from Part 7: set it up, connect your phone and add the class's
+student list first.
+
+### Collect in class
+
+1. In the app, make the quiz and set its answer key as usual (Part 4).
+2. Open the quiz and tap **Collect from students**. Choose the class on your class page and how many pages a sheet has,
+   then **Send to class page**.
+3. On the classroom computer, open the class page, choose **Quizzes** and the quiz, then **Collect from students**.
+   (You can also start from the app and open the same screen on the computer.) The code goes on the projector.
+4. Students scan it, confirm their name and photograph each page, then **Send my sheet**. Their phone asks for another
+   photo if it cannot find the answer table. The projector shows who has and has not sent, never photos or marks.
+5. Press **Close now** when everyone is done. **Add a minute** gives more time.
+
+**Keep the class page open on the computer** until the sheets are read: the computer's browser does the reading.
+
+Each student sends once. If a photo is wrong, open that sheet and press **Remove this sheet** so it can be sent again.
+Keep collecting the paper sheets too, and spot check a few against the photos.
+
+### Someone who could not send
+
+In the app, open the quiz, tap **Not sent** (or **Scan a missing one**), tap the student, and scan their sheet. Check
+it and press **Save to class page**. It is stored under their name and the pictures leave your phone. Without a
+connection the sheet waits on the phone, with a button on the quiz to send it later.
+
+### Check, finalize, release
+
+1. On the computer, open the quiz and press **Check sheets**. Confirm the answers marked unsure and enter the written
+   marks, then **Save and next**. Look at the name line on each photo: it should be that student's own sheet.
+2. Press **Finalize**. The page suggests the best sheet, the worst, and the one closest to the class average; change any
+   of them. The other photos are deleted **7 days later** (when the class page is next used after that). Everyone's
+   answers and marks are kept.
+3. **Release marks to students** if you want them to see their own score, by scanning the code shown there. They never
+   see the answer key or anyone else's marks.
+4. **Kept sheets as PDF** downloads the three samples. **Spreadsheet** downloads everyone's marks.
+
+### On your phone
+
+**Get results** on a quiz fetches everyone's answers and marks, which also fill the class's gradebook. Marks fetched
+from the class page are changed on the computer. After finalizing, **Kept sheets** shows the three samples; **Save their
+pictures on this phone** keeps them for use without a connection. No other photo is ever saved on the phone.
+
+A late sheet can still be scanned after finalizing and can replace one of the kept three, but photos already deleted
+cannot be brought back.
+
+### Good to know
+
+- Reading from a phone photo is less exact than a flat scan. In tests with made-up photos about 95 boxes in 100 were
+  read correctly and about 1 in 10 was marked for you to check; a few in a thousand were wrong without being marked.
+  Look at the photo when a mark matters.
+- An identical photo sent by two students is flagged. A different photo of somebody else's sheet is not, so look at the
+  name line.
+- Deleting a class on the class page deletes its quizzes too. Deleting a quiz in the app leaves the class page's copy.
 
 ## For developers
 
@@ -323,9 +383,12 @@ npm run dev     # screens in a desktop browser (no camera or text recognition th
 - `extension/` is the browser extension, loaded as it is: `read.js` reads the table, `codes.js` writes the codes
   (`src/core/listcode.ts` reads them; tested together by `tests/listcode.test.ts`). `qrcode.js` is the same library as
   the class page's.
-- `cloudflare/` is the class page: `src/app.js` holds its rules (tested by `tests/classpage.test.ts`), `public/` its
-  screens (`plan.js` decides what is upcoming, taken or not taken; tested by `tests/plan.test.ts`). The Inter font in
+- `cloudflare/` is the class page: `src/app.js` holds its rules (tested by `tests/classpage.test.ts`) and
+  `src/quiz.js` the quiz ones (`tests/quizpage.test.ts`); `public/` its screens (`plan.js` decides what is upcoming, taken or not taken; tested by `tests/plan.test.ts`). The Inter font in
   `public/fonts` is under the SIL Open Font License. `npm run build:web` rebuilds `public/lib` after changing the timetable reader. `src/core/qr.ts` is shared by
   the app and the page; `src/qr` and `src/ui/att/Qr.tsx` are the app's side. Try it locally with
   `cd cloudflare && npm ci && npm run dev` and a `.dev.vars` file holding `TEACHER_PASSCODE=...`.
+- `src/core/flatten.ts` and `photoread.ts` read a sheet photographed by hand (`tests/photo.test.ts`); `src/web/*-worker.ts`
+  run them in the student's and teacher's browsers (`npm run build:web`). `src/core/online.ts` and `src/quiz` are the
+  app's side of quizzes on the class page (`tests/online.test.ts`).
 - `training/train.py` retrains the letter model on EMNIST Letters (Cohen, Afshar, Tapson, van Schaik, 2017).

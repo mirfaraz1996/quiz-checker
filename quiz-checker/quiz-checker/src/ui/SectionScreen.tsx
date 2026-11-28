@@ -33,13 +33,16 @@ export function SectionScreen({ id }: { id: string }) {
   const quizzes = quizzesOf(id);
 
   const deleteClass = async () => {
-    const ok = await confirmSheet(`Delete ${section.name}?`, 'Its students, quizzes, marks and scanned pages are removed from this phone.', 'Delete class');
+    const note = quizzes.some((q) => q.online && !q.online.gone) ? ' The class page keeps its own copies of the quizzes sent to it.' : '';
+    const ok = await confirmSheet(`Delete ${section.name}?`, `Its students, quizzes, marks and scanned pages are removed from this phone.${note}`, 'Delete class');
     if (!ok) return;
     nav.back();
     setTimeout(() => removeSection(id), 360);
   };
   const deleteQuiz = async (quizId: string, title: string) => {
-    if (await confirmSheet(`Delete ${title}?`, `Its ${plural(subsOf(quizId).length, 'marked sheet')} will be removed too.`, 'Delete quiz')) removeQuiz(quizId);
+    const online = quizzes.find((q) => q.id === quizId)?.online;
+    const note = online && !online.gone ? ' The class page keeps its own copy.' : '';
+    if (await confirmSheet(`Delete ${title}?`, `Its ${plural(subsOf(quizId).length, 'marked sheet')} will be removed from this phone.${note}`, 'Delete quiz')) removeQuiz(quizId);
   };
 
   const menu = () =>

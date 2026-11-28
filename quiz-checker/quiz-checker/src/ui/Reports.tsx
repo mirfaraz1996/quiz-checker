@@ -39,6 +39,7 @@ export function Reports() {
   const hardest = quizzes
     .filter((q) => keyComplete(q) && subsOf(q.id).length)
     .flatMap((q) => questionStats(q, subsOf(q.id)).map((s) => ({ quiz: q, ...s })))
+    .filter((s) => s.sheets > 0)
     .sort((a, b) => a.correct - b.correct)
     .slice(0, 5);
   const average = mean(all);

@@ -1,6 +1,6 @@
 {
   "name": "quiz-checker",
-  "version": "4.4.0",
+  "version": "4.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "sync": "npm run build && cap sync ios",
-    "build:web": "vite build --config vite.web.config.ts"
+    "build:web": "vite build -c vite.web.config.ts && vite build -c vite.web.config.ts --mode check && vite build -c vite.web.config.ts --mode read"
   },
   "dependencies": {
     "@capacitor/core": "^8.6.3",

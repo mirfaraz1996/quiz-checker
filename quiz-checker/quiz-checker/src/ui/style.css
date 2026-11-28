@@ -459,7 +459,7 @@ label.row input[type='file'], .capture-card input { position: absolute; opacity:
 .penscore span { padding-top: 3px; font-size: 19px; font-weight: 700; }
 
 .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0; }
-.tiles button { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; padding: 4px 4px 5px; border: 2px solid transparent; border-radius: 15px; background: var(--card); box-shadow: var(--shadow); transition: transform 0.12s var(--ease); }
+.tiles button, .tiles.still li > div { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; padding: 4px 4px 5px; border: 2px solid transparent; border-radius: 15px; background: var(--card); box-shadow: var(--shadow); transition: transform 0.12s var(--ease); }
 .tiles button:active { transform: scale(0.92); }
 .tiles small { color: var(--muted); font-size: 10.5px; font-weight: 650; }
 .tiles .hand { display: block; width: 100%; height: 38px; margin: 2px 0 3px; border-radius: 7px; background: #fff; overflow: hidden; }
@@ -867,3 +867,20 @@ label.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; point
 .camera label.btn { margin-top: auto; cursor: pointer; }
 .camera label.btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 a.row { color: inherit; text-decoration: none; }
+
+/* ---------- quizzes on the class page ---------- */
+.panel.online p { font-size: 14.5px; line-height: 1.45; }
+.panel.online p.muted { margin-top: 2px; font-size: 13.5px; }
+.panel.online p.error { margin-top: 8px; }
+.online-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.online-head h2 { margin: 0 0 6px; }
+.panel.online > .btn { margin-top: 12px; }
+.unsent { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.unsent .btn { margin-top: 8px; }
+.tiles.still li > div { min-height: 52px; justify-content: center; }
+.tiles.still .unsure { animation: none; }
+.notice.info { background: rgba(var(--accent-rgb), 0.13); color: var(--accent-text); }
+ol.tips { list-style: decimal; }
+.tips + .segmented { margin-top: 4px; }
+.sheet-body .segmented + .btn { margin-top: 10px; }
+
