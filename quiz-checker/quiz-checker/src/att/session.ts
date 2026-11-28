@@ -2,6 +2,7 @@
 // Student lists are saved on the phone only when the teacher asks for that: by
 // importing them (ui/att/Import.tsx) or by using one for QR attendance
 // (ui/att/sendList.tsx).
+import type { ScannedList } from '../core/listcode';
 import type { SapList } from '../core/sapimport';
 import { redraw, settings } from '../store';
 import driver from './driver.js?raw';
@@ -27,15 +28,18 @@ export interface Course {
   students: number | null;
 }
 
-/** What an import of every class from SAP came back with. */
+/** Class lists waiting to be saved: read from SAP, or scanned off the computer. */
 export interface Imported {
-  classes: SapList[];
+  /** A scanned list also says how many students SAP lists. */
+  classes: (SapList & { expected?: number | null })[];
   /** Classes whose students could not be read, and why. */
   failed: { key: string; title: string; why: string }[];
   /** Classes not tried, because the import was stopped. */
   untried: number;
   /** SAP has more classes than the app could read. */
   more: boolean;
+  /** The latest list came from the computer's codes. */
+  scanned?: boolean;
 }
 
 const empty = () => ({
@@ -414,6 +418,24 @@ export function importClasses(today: string): Promise<Imported> {
 
 export const forgetImport = () => change({ imported: null });
 
+/**
+ * Takes in a class scanned off the computer's screen. SAP is not involved.
+ * @param keep whether the lists already held still wait to be saved
+ */
+export function addScanned(list: ScannedList, keep: boolean) {
+  const had = keep ? att.imported : null;
+  const others = <T extends { key: string }>(all: T[] = []) => all.filter((c) => c.key !== list.key);
+  change({
+    imported: {
+      scanned: true,
+      classes: [...others(had?.classes), list],
+      failed: others(had?.failed),
+      untried: had?.untried ?? 0,
+      more: had?.more ?? false,
+    },
+  });
+}
+
 /** The real SAP page, as it stands. */
 export function showSap(): Promise<void> {
   return queue(async () => {
@@ -491,7 +513,10 @@ export async function signOut() {
   change({ busy: 'Signing out', opening: '' });
   await release();
   log = [];
-  att = { ...empty(), generation: att.generation + 1 };
+  // Lists scanned off the computer did not come from this session.
+  const scanned = att.imported?.classes.filter((c) => c.expected !== undefined) ?? [];
+  const imported = scanned.length ? { classes: scanned, failed: [], untried: 0, more: false, scanned: true } : null;
+  att = { ...empty(), imported, generation: att.generation + 1 };
   redraw();
   await view.signOut().catch(() => {});
 }

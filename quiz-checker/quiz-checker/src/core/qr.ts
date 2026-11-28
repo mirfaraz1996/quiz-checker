@@ -28,7 +28,7 @@ export const plainId = (id: string) => id.toUpperCase().replace(/[^A-Z0-9]/g, ''
 export const courseName = (key: string) => key.split('|').reverse().filter(Boolean).join(', ');
 
 /** FNV-1a, twice with different starts: short, and the same on every device. */
-function hash(text: string): string {
+export function hash(text: string): string {
   return [0x811c9dc5, 0x050c5d1f]
     .map((start) => {
       let h = start;

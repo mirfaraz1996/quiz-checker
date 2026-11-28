@@ -1,6 +1,10 @@
 /** The camera, looking for one QR code. */
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { loadReader, openCamera, readPhoto, readPicture } from '../../qr/scan';
+
+/** The sizes the picture is shrunk to, in turn. */
+const LOOKS = [760, 600, 760, 1080];
 
 export function Scanner(props: {
   title: string;
@@ -8,6 +12,8 @@ export function Scanner(props: {
   /** What to say about a code that is not the one wanted. Empty accepts it. */
   wrong: (text: string) => string;
   done: (text: string | null) => void;
+  /** Shown under the picture, and drawn again whenever the hint changes. */
+  below?: () => ComponentChildren;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [camera, setCamera] = useState<'starting' | 'on' | 'off'>('starting');
@@ -51,8 +57,8 @@ export function Scanner(props: {
         let turn = 0;
         const look = () => {
           if (mine !== run || finished.current) return;
-          // Mostly a quick look; now and then a sharper one for a dense code.
-          const found = readPicture(read, canvas, view, view.videoWidth, view.videoHeight, ++turn % 3 ? 760 : 1080, true);
+          // A code missed at one size is often read at another; the sharpest takes longest.
+          const found = readPicture(read, canvas, view, view.videoWidth, view.videoHeight, LOOKS[turn++ % LOOKS.length], true);
           if (found) accept(found);
           timer = window.setTimeout(look, 120);
         };
@@ -91,6 +97,7 @@ export function Scanner(props: {
           </p>
         )}
       </div>
+      {props.below?.()}
       <p class="camera-hint" role="status">
         {hint || props.hint}
       </p>

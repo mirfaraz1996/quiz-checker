@@ -174,6 +174,36 @@ Run it again whenever students join or leave. A class page list is replaced by S
 nobody is removed. If SAP shows only part of a large class at once, the app says so and leaves that list out. Classes of
 another year or session are not read: SAP's list as it first opens is used.
 
+If the app cannot read SAP, use your computer instead (below). It needs no sign-in on the phone.
+
+### Scan a class list from your computer
+
+An extension for Chrome (or Edge) reads the student table on SAP's page and shows it as codes that your phone scans.
+
+Set it up once, on the computer:
+
+1. Unzip `pocketuni-extension.zip` (or copy this project's `extension` folder) to a place where it can stay.
+2. Open `chrome://extensions` (in Edge, `edge://extensions`). Turn on **Developer mode**, press **Load unpacked** and
+   choose the folder that holds `manifest.json`.
+3. Press the puzzle-piece button beside the address bar and pin **PocketUni student list**.
+
+Then, for each class:
+
+1. On the computer, open the class in SAP attendance and pick a date, so that the table of students is on screen.
+2. Click the PocketUni button. It shows the class name (change it if you like), the number of students and a code. A
+   longer list takes several codes, which change by themselves.
+3. In the app, tap **Scan a list from your computer** (under Attendance, QR attendance, or Marking's classes) and hold
+   the camera on the code until every part is in.
+4. Check which class the list belongs to, **Scan another class** if you want more, then **Save**. Saving does the same
+   as in step 4 above.
+
+- If SAP shows only part of a long class, the extension and the app both say how many are missing. Scroll SAP's table
+  down, click the button again (it adds to what it has), and scan once more.
+- **Copy as text** copies the list, to paste into a spreadsheet or under **Setup** on the class page.
+- The extension can see a page only when you click its button, only reads it, and sends nothing anywhere. It keeps what
+  it read until Chrome is closed.
+- The codes hold student names and numbers. Do not show them on the projector.
+
 ## Part 7. QR attendance
 
 Students scan a changing QR code on the classroom screen. When you stop, the screen shows a closing code. Your phone
@@ -216,8 +246,9 @@ a number that your own phone is showing. Typing the address and passcode in the 
 - On the class page, **Upload timetable**, choose the teachers' PDF and your name. Or, in the app: **Attendance > QR
   attendance > Send my timetable**.
 - Each class needs a student list, one of these ways:
-  - In the app, **Get every class's students** reads all of them from SAP (see Part 6). This is the best way: it also
-    remembers which SAP class each one is. If the class page has no week yet, your timetable is sent with the lists.
+  - In the app, **Scan a list from your computer**, or **Get every class's students** from SAP (see Part 6 for both).
+    These are the best ways: they also remember which SAP class each one is. If the class page has no week yet, your
+    timetable is sent with the lists.
   - For one class, open it in SAP attendance, open any date, and tap **Use this list for QR attendance** at the bottom.
   - On the class page, open **Classes**, then the class, and paste the list under **Setup** (rows from a spreadsheet
     work).
@@ -289,6 +320,9 @@ npm run dev     # screens in a desktop browser (no camera or text recognition th
 - `plugins/sheet-scanner` is the Swift code (Apple document camera and Vision text recognition).
 - `src/att` drives the SAP page: `driver.js` runs inside it, `portal.ts` does the steps and checks, `session.ts` holds
   what is on screen. `plugins/portal-view` is the Swift code for the second web view.
+- `extension/` is the browser extension, loaded as it is: `read.js` reads the table, `codes.js` writes the codes
+  (`src/core/listcode.ts` reads them; tested together by `tests/listcode.test.ts`). `qrcode.js` is the same library as
+  the class page's.
 - `cloudflare/` is the class page: `src/app.js` holds its rules (tested by `tests/classpage.test.ts`), `public/` its
   screens (`plan.js` decides what is upcoming, taken or not taken; tested by `tests/plan.test.ts`). The Inter font in
   `public/fonts` is under the SIL Open Font License. `npm run build:web` rebuilds `public/lib` after changing the timetable reader. `src/core/qr.ts` is shared by

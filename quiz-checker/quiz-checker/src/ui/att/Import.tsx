@@ -1,4 +1,4 @@
-/** Getting every class and its students from SAP, then choosing where they go. */
+/** Bringing in classes and their students, from SAP or the computer, and choosing where they go. */
 import { useEffect, useState } from 'preact/hooks';
 import { attendanceAvailable } from '../../att/native';
 import { att, connect, explain, forgetImport, importClasses, stopImport, type Imported } from '../../att/session';
@@ -10,12 +10,14 @@ import { page, pendingLists, saveImport, sendPending } from '../../qr/actions';
 import { db, settings } from '../../store';
 import { Icon } from '../icons';
 import { useNav, type Nav } from '../nav';
-import { openSheet, setCover, showToast } from '../overlay';
+import { confirmSheet, openSheet, setCover, showToast } from '../overlay';
 import { Avatar, Screen, Toggle } from '../parts';
 import { plural } from '../queries';
 import { today } from '../theme';
 import { settled, shareReport, signedIn } from './common';
 import { scanToConnect } from './Connect';
+import { scanList } from './ListScan';
+import { LinkRow } from './Qr';
 import { targets, type Target } from './sendList';
 
 const classes = (n: number) => plural(n, 'class', 'classes');
@@ -107,20 +109,36 @@ export const unsaved = () => !!att.imported?.classes.length && !(draft?.of === a
 /** The class a list would make if it is none of the teacher's. SAP's names do for it. */
 const fresh = (list: SapList) => ({ id: classId(list.key, []), name: list.title, detail: list.code });
 
-async function prepare(of: Imported): Promise<Draft> {
+/** @param before the choices made so far, if some lists were already waiting */
+async function prepare(of: Imported, before: Draft | null): Promise<Draft> {
   const { list: own, offline } = await targets();
   // Classes linked on this phone come first: that is the teacher's latest word.
   const local = (t: Target) => (db.qr?.classes[t.id]?.course ? 0 : 1);
   const matched = matchClasses(of.classes, [...own].sort((a, b) => local(a) - local(b)));
   const picks: Record<string, Choice> = {};
+  const waiting = before && !before.saved ? before : null;
+  // What the teacher chose already stays chosen.
+  const kept = new Set<Choice>();
+  for (const list of of.classes) {
+    const pick = waiting?.picks[list.key];
+    if (!pick || (pick !== 'new' && pick !== 'skip' && !own.some((t) => t.id === pick))) continue;
+    picks[list.key] = pick;
+    kept.add(pick);
+  }
   const taken = new Set(matched.map((c) => c?.id));
   of.classes.forEach((list, i) => {
+    if (picks[list.key]) return;
     // A class made by an earlier import.
     const same = own.find((t) => t.id === fresh(list).id && !taken.has(t.id));
-    picks[list.key] = matched[i]?.id ?? same?.id ?? 'new';
+    const found = matched[i]?.id ?? same?.id;
+    picks[list.key] = found && !kept.has(found) ? found : 'new';
   });
-  return { of, own, offline, picks, marking: true, saved: 0 };
+  return { of, own, offline, picks, marking: waiting?.marking ?? true, saved: 0 };
 }
+
+/** What to say when a scanned list has fewer students than SAP's table. */
+const shortBy = (list: Imported['classes'][number]) =>
+  list.expected && list.expected > list.students.length ? list.expected : 0;
 
 const named = (t: { name: string; detail: string }) => [t.name, t.detail].filter(Boolean).join(', ');
 
@@ -136,7 +154,7 @@ export function SapImport() {
   useEffect(() => {
     if (!found || draft?.of === found) return;
     let wanted = true;
-    prepare(found).then((next) => {
+    prepare(found, draft).then((next) => {
       if (!wanted) return;
       draft = next;
       redraw();
@@ -146,6 +164,8 @@ export function SapImport() {
 
   if (!found) return null;
   const students = found.classes.reduce((n, c) => n + c.students.length, 0);
+  const title = found.scanned ? 'From your computer' : 'From SAP';
+  const scanAgain = () => scanList(nav, true);
   const chosen = mine ? found.classes.filter((c) => mine.picks[c.key] !== 'skip') : [];
 
   const set = (key: string, pick: Choice) => {
@@ -248,14 +268,23 @@ export function SapImport() {
     haptic();
     nav.back();
     // Let the screen leave before what it shows goes.
-    setTimeout(forgetImport, 360);
+    setTimeout(() => {
+      forgetImport();
+      draft = null;
+    }, 360);
+  };
+
+  const discard = async () => {
+    haptic();
+    if (await confirmSheet('Throw these lists away?', 'Nothing on this phone changes. You can scan them again.', 'Throw away'))
+      done();
   };
 
   if (mine?.saved) {
     const waiting = pendingLists().length;
     return (
       <Screen
-        title="From SAP"
+        title={title}
         backLabel="Back"
         footer={
           <button class="btn primary" disabled={busy} onClick={done}>
@@ -298,13 +327,18 @@ export function SapImport() {
             <Icon name="check" size={18} /> Your class page has them.
           </p>
         )}
+        {found.scanned && !busy && (
+          <div class="group">
+            <LinkRow icon="scan" label="Scan another class" run={scanAgain} />
+          </div>
+        )}
       </Screen>
     );
   }
 
   return (
     <Screen
-      title="From SAP"
+      title={title}
       subtitle={found.classes.length ? `${classes(found.classes.length)}, ${plural(students, 'student')}` : 'No student lists read'}
       backLabel="Back"
       footer={
@@ -319,6 +353,12 @@ export function SapImport() {
         )
       }
     >
+      {found.classes.filter(shortBy).map((list) => (
+        <div key={list.key} class="notice say">
+          SAP lists {plural(shortBy(list), 'student')} for {list.title}, and {list.students.length} came across. On the
+          computer, scroll SAP’s table further down, click the PocketUni button again, then scan once more.
+        </div>
+      ))}
       {found.more && (
         <div class="notice say">SAP has more classes than were on its list, so some are not here.</div>
       )}
@@ -342,6 +382,7 @@ export function SapImport() {
                     <small>
                       {list.code ? `${list.code}, ` : ''}
                       {plural(list.students.length, 'student')}
+                      {shortBy(list) ? ` of ${shortBy(list)}` : ''}
                     </small>
                     {pick && (
                       <small class="goes">
@@ -389,20 +430,15 @@ export function SapImport() {
         </>
       )}
       <div class="group">
-        <button class="row" onClick={() => startImport(nav)}>
-          <Icon name="save" />
-          <span class="row-main">
-            <span>Read SAP again</span>
-          </span>
-        </button>
-        {found.failed.length > 0 && (
-          <button class="row" onClick={() => shareReport()}>
-            <Icon name="help" />
-            <span class="row-main">
-              <span>Share a report</span>
-            </span>
-          </button>
+        {found.scanned ? (
+          <>
+            <LinkRow icon="scan" label="Scan another class" run={scanAgain} />
+            <LinkRow icon="trash" label="Throw these lists away" run={discard} />
+          </>
+        ) : (
+          <LinkRow icon="save" label="Read SAP again" run={() => startImport(nav)} />
         )}
+        {found.failed.length > 0 && <LinkRow icon="help" label="Share a report" run={() => shareReport()} />}
       </div>
     </Screen>
   );

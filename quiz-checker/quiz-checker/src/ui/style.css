@@ -860,6 +860,9 @@ label.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; point
 .viewfinder.starting video, .viewfinder.off video { opacity: 0; }
 .viewfinder p { position: absolute; top: 50%; left: 24px; right: 24px; transform: translateY(-50%); color: #c3c8da; }
 .camera-hint { min-height: 42px; color: #c3c8da; font-size: 14.5px; }
+.pieces { display: flex; flex: none; gap: 4px; width: 100%; max-width: min(420px, 56vh); }
+.pieces i { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); }
+.pieces i.in { background: #12b76a; }
 .camera .btn { flex: none; max-width: 420px; background: rgba(255, 255, 255, 0.14); color: #fff; }
 .camera label.btn { margin-top: auto; cursor: pointer; }
 .camera label.btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }

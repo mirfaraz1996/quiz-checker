@@ -3,6 +3,7 @@ import { attendanceAvailable } from '../att/native';
 import { db } from '../store';
 import { startImport } from './att/Import';
 import { ImportRow } from './att/Qr';
+import { scanList } from './att/ListScan';
 import { openClassForm } from './forms';
 import { Icon } from './icons';
 import { useNav } from './nav';
@@ -25,6 +26,7 @@ export function Classes() {
       {db.sections.length === 0 ? (
         <Empty icon="classes" title="No classes yet" text="Create a class, add its students, then make a quiz.">
           <button class="btn primary" onClick={() => openClassForm(nav)}>New class</button>
+          <button class="btn" onClick={() => scanList(nav)}>Scan a list from your computer</button>
           {attendanceAvailable && (
             <button class="btn" onClick={() => startImport(nav)}>Get my classes from SAP</button>
           )}
@@ -71,7 +73,7 @@ export function Classes() {
             </>
           )}
           {q && !sections.length && !students.length && <p class="muted center">Nothing matches “{query}”.</p>}
-          {!q && attendanceAvailable && <ImportRow />}
+          {!q && <ImportRow />}
         </>
       )}
     </Screen>

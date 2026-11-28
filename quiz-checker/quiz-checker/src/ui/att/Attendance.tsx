@@ -40,6 +40,7 @@ export function Attendance() {
           title="Open this on your iPhone"
           text="Marking SAP works in the installed app, which can hold your university’s page."
         />
+        <ImportRow />
         <QrEntry />
       </Screen>
     );
@@ -102,6 +103,7 @@ function Address() {
           Continue
         </button>
       </form>
+      <ImportRow />
       <QrEntry />
     </Screen>
   );
@@ -154,6 +156,7 @@ function SignIn() {
       >
         Change the page address
       </button>
+      <ImportRow />
       <QrEntry />
     </Screen>
   );
@@ -182,7 +185,7 @@ function SignOut() {
         {att.busy === 'Signing out' ? 'Signing out' : 'Sign out of the university'}
       </button>
       <p class="hint center">
-        Student names from SAP are saved on this phone only when you add your classes or use a list for QR attendance.
+        Student names are saved on this phone only when you add your classes or use a list for QR attendance.
       </p>
     </>
   );

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PocketUni student list</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main id="reading" class="message">
+      <p>Reading the page</p>
+    </main>
+
+    <main id="nothing" class="message" hidden>
+      <h1>No student list here</h1>
+      <p id="why"></p>
+      <button id="check" class="primary">Check again</button>
+      <button id="report">Copy a report</button>
+    </main>
+
+    <main id="list" hidden>
+      <header>
+        <input id="title" aria-label="Class name" maxlength="120" spellcheck="false" placeholder="Name this class" />
+        <div class="line">
+          <p id="count" role="status"></p>
+          <select id="pick" aria-label="Show a class read earlier" hidden></select>
+        </div>
+      </header>
+      <p id="short" class="notice" hidden></p>
+      <div id="code" role="img"></div>
+      <div id="turn">
+        <button id="back" aria-label="Previous code">‹</button>
+        <span id="part"></span>
+        <button id="next" aria-label="Next code">›</button>
+        <button id="pause">Pause</button>
+      </div>
+      <div id="dots" aria-hidden="true"></div>
+      <p class="how">
+        In PocketUni, tap <b>Scan a list from your computer</b> and point the phone here. The code holds student names, so
+        keep it off the projector.
+      </p>
+      <footer>
+        <button id="copy">Copy as text</button>
+        <button id="again">Start again</button>
+        <button id="bigger">Bigger code</button>
+      </footer>
+    </main>
+
+    <script src="qrcode.js"></script>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -36,6 +36,7 @@ import { plural } from '../queries';
 import { dayName, longDay, settled, signedIn } from './common';
 import { Connect } from './Connect';
 import { startImport, unsaved } from './Import';
+import { scanList } from './ListScan';
 import { Scanner } from './Scanner';
 
 export function LinkRow(props: { icon: IconName; label: string; detail?: string; disabled?: boolean; run: () => void }) {
@@ -60,19 +61,27 @@ const wrongCode = (text: string) =>
         ? 'That is the students’ code. Stop attendance on the class page, then scan the code it shows.'
         : 'That is not a closing code.';
 
-/** The way to every class list SAP has. */
+/** The ways to bring class lists in: off the computer's screen, or straight from SAP. */
 export function ImportRow() {
   const nav = useNav();
+  const waiting = unsaved();
   return (
     <div class="group">
-      {unsaved() ? (
+      {waiting && (
         <LinkRow
-          icon="classes"
-          label="Finish adding your SAP classes"
-          detail="Read from SAP, not saved yet"
+          icon="check"
+          label="Finish adding your classes"
+          detail="Their lists are not saved yet"
           run={() => nav.open({ name: 'sapimport' })}
         />
-      ) : (
+      )}
+      <LinkRow
+        icon="scan"
+        label="Scan a list from your computer"
+        detail="With the PocketUni button in Chrome"
+        run={() => scanList(nav)}
+      />
+      {attendanceAvailable && !waiting && (
         <LinkRow
           icon="classes"
           label="Get every class’s students"
@@ -237,7 +246,7 @@ export function QrHome({ from = 'Attendance' }: { from?: string }) {
       ) : (
         <Connect />
       )}
-      {attendanceAvailable && <ImportRow />}
+      <ImportRow />
     </Screen>
   );
 }
@@ -622,7 +631,7 @@ export function QrClasses() {
           </div>
         </div>
       )}
-      {attendanceAvailable && <ImportRow />}
+      <ImportRow />
       {!classes ? (
         !problem && (
           <div class="opening" role="status">
