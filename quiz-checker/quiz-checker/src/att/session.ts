@@ -1,5 +1,6 @@
-// What the app knows about SAP right now. Everything here is kept in memory only:
-// no student name or number is ever saved on the phone or put in a backup.
+// What the app knows about SAP right now. Everything here is kept in memory only.
+// A student list is saved on the phone only when the teacher chooses to use it
+// for QR attendance (see ui/att/sendList.tsx).
 import { redraw, settings } from '../store';
 import driver from './driver.js?raw';
 import { view, type Bar } from './native';

@@ -1,3 +1,4 @@
+import type { QrResult, QrStudent } from './core/qr';
 import type { Rect } from './core/grid';
 import type { Timetable } from './core/timetable';
 
@@ -78,6 +79,23 @@ export interface Settings {
   checkOnSap: boolean;
 }
 
+/** A closing code that has been scanned or fetched. */
+export interface QrRecord extends QrResult {
+  added: number;
+  /** When these marks were saved in SAP. */
+  saved?: number;
+  /** The class page's student list, for showing names. */
+  list?: QrStudent[];
+}
+
+export interface QrData {
+  /** The teacher's class page. The token is left out of backups. */
+  server?: { url: string; token: string };
+  /** What this phone knows about a class: its SAP class and the list the teacher chose. */
+  classes: Record<string, { name?: string; detail?: string; course?: string; students?: QrStudent[] }>;
+  records: QrRecord[];
+}
+
 export interface Database {
   version: 1;
   sections: Section[];
@@ -85,4 +103,5 @@ export interface Database {
   submissions: Submission[];
   settings?: Partial<Settings>;
   timetable?: Timetable;
+  qr?: QrData;
 }

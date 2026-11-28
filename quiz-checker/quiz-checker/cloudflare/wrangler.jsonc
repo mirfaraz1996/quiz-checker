@@ -1,0 +1,12 @@
+// The class page. The name here must match the name of the Worker in Cloudflare.
+{
+  "name": "qr-attendance",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./public" },
+  "durable_objects": {
+    "bindings": [{ "name": "ATTENDANCE", "class_name": "Attendance" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Attendance"] }],
+  "observability": { "enabled": true }
+}

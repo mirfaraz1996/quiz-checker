@@ -65,7 +65,7 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Quiz Checker uses the camera to scan quiz sheets. The pictures stay on this phone.</string>
+	<string>Quiz Checker uses the camera to scan quiz sheets and attendance codes. The pictures stay on this phone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Quiz Checker reads the quiz photos you choose. The pictures stay on this phone.</string>
 </dict>

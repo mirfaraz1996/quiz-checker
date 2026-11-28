@@ -23,7 +23,10 @@ export type Route =
   | { name: 'who'; who: Who }
   | { name: 'meet'; whos: Who[] }
   | { name: 'clashes' }
-  | { name: 'class'; date: string };
+  | { name: 'class'; date: string; result?: string }
+  | { name: 'qr' }
+  | { name: 'qrresult'; id: string }
+  | { name: 'qrclasses' };
 
 export interface Nav {
   open(route: Route): void;

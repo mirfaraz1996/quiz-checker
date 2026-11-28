@@ -4,14 +4,31 @@ import { attendanceAvailable } from '../../att/native';
 import { att, connect, explain, keepClass, loadMonth, openCourse, signOut } from '../../att/session';
 import type { PortalError } from '../../att/portal';
 import { haptic } from '../../device';
-import { setSetting, settings } from '../../store';
-import { Icon, type IconName } from '../icons';
+import { db, setSetting, settings } from '../../store';
+import { Icon } from '../icons';
 import { useNav } from '../nav';
 import { confirmSheet, showToast } from '../overlay';
 import { Empty, Field, Screen, Toggle } from '../parts';
 import { plural } from '../queries';
 import { today } from '../theme';
 import { dayName, longDay, lookAtSap, pickClass, pickOnSap, shareReport, signIn, startAgainFor } from './common';
+import { LinkRow } from './Qr';
+
+/** The way into QR attendance, which works whether or not SAP is signed in. */
+function QrEntry() {
+  const nav = useNav();
+  const waiting = db.qr?.records.filter((r) => !r.saved).length ?? 0;
+  return (
+    <div class="group">
+      <LinkRow
+        icon="scan"
+        label="QR attendance"
+        detail={waiting ? `${plural(waiting, 'result')} not yet in SAP` : 'Students scan, you collect the result'}
+        run={() => nav.open({ name: 'qr' })}
+      />
+    </div>
+  );
+}
 
 export function Attendance() {
   if (!attendanceAvailable)
@@ -20,8 +37,9 @@ export function Attendance() {
         <Empty
           icon="calendar"
           title="Open this on your iPhone"
-          text="Attendance works in the installed app, which can hold your university’s page."
+          text="Marking SAP works in the installed app, which can hold your university’s page."
         />
+        <QrEntry />
       </Screen>
     );
   if (!settings().portalUrl) return <Address />;
@@ -83,6 +101,7 @@ function Address() {
           Continue
         </button>
       </form>
+      <QrEntry />
     </Screen>
   );
 }
@@ -134,6 +153,7 @@ function SignIn() {
       >
         Change the page address
       </button>
+      <QrEntry />
     </Screen>
   );
 }
@@ -143,19 +163,6 @@ function ago(then: number) {
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${plural(minutes, 'minute')} ago`;
   return `at ${new Date(then).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
-}
-
-function LinkRow({ icon, label, detail, run }: { icon: IconName; label: string; detail?: string; run: () => void }) {
-  return (
-    <button class="row" onClick={() => (haptic(), run())}>
-      <Icon name={icon} />
-      <span class="row-main">
-        <span>{label}</span>
-        {detail && <small>{detail}</small>}
-      </span>
-      <Icon name="next" size={16} />
-    </button>
-  );
 }
 
 function SignOut() {
@@ -173,7 +180,9 @@ function SignOut() {
       >
         {att.busy === 'Signing out' ? 'Signing out' : 'Sign out of the university'}
       </button>
-      <p class="hint center">Student names are read from SAP when needed and are not saved on this phone.</p>
+      <p class="hint center">
+        Student names read from SAP stay on this phone only if you use a class list for QR attendance.
+      </p>
     </>
   );
 }
@@ -253,6 +262,7 @@ function CourseList() {
         <LinkRow icon="file" label="Choose on the SAP page" detail="For another year or session" run={pickOnSap} />
         <LinkRow icon="help" label="Share a report" run={() => shareReport(failed?.error)} />
       </div>
+      <QrEntry />
       <SignOut />
     </Screen>
   );
@@ -338,6 +348,7 @@ function Classes() {
         </div>
         <LinkRow icon="help" label="Share a report" run={() => shareReport()} />
       </div>
+      <QrEntry />
       <SignOut />
     </Screen>
   );

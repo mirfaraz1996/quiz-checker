@@ -1,0 +1,201 @@
+/* The class page shares its colours with the app: indigo for actions, green for
+   present, red for absent. The projector screen is always white so the code scans. */
+
+:root {
+  --bg: #f3f4f8;
+  --card: #ffffff;
+  --text: #141828;
+  --muted: #5c6379;
+  --line: rgba(20, 24, 40, 0.1);
+  --fill: rgba(60, 68, 110, 0.09);
+  --accent: #4b5bf0;
+  --accent-text: #3a49d6;
+  --good: #0b8a50;
+  --good-bg: #dff5ea;
+  --bad: #c92a3b;
+  --bad-bg: #fde5e8;
+  --seat: #e1e3ee;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0d14;
+    --card: #161a28;
+    --text: #eef0f8;
+    --muted: #a0a6bd;
+    --line: rgba(210, 216, 255, 0.13);
+    --fill: rgba(170, 180, 240, 0.14);
+    --accent-text: #a9b2ff;
+    --good: #3ddc97;
+    --good-bg: #10372a;
+    --bad: #ff7d8a;
+    --bad-bg: #3d1a22;
+    --seat: #272c40;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+h1 { font-size: 30px; line-height: 1.15; letter-spacing: -0.02em; }
+h2 { font-size: 19px; line-height: 1.25; }
+button, input, textarea, select { font: inherit; color: inherit; margin: 0; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 8px 20px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.danger { color: var(--bad); }
+.btn.small { min-height: 36px; padding: 4px 14px; font-size: 15px; border-radius: 10px; }
+.btn.wide { width: 100%; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+label.btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+label.btn:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.field { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
+input[type='text'], input[type='password'], input[type='search'], textarea, select {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+textarea { min-height: 150px; resize: vertical; font-size: 15px; }
+
+.muted { color: var(--muted); }
+.error { color: var(--bad); background: var(--bad-bg); border-radius: 12px; padding: 12px 14px; }
+.note { background: var(--fill); border-radius: 12px; padding: 12px 14px; }
+
+/* ---------- the teacher's pages ---------- */
+
+.page { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 16px; align-content: start; }
+.page > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.page > header p { margin-top: 4px; }
+.page h2 { margin-top: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.list { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.list > li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.list > li + li { border-top: 1px solid var(--line); }
+.list .main { flex: 1; min-width: 0; display: grid; }
+.list .main small { color: var(--muted); font-size: 14px; }
+.list .main > button { all: unset; cursor: pointer; font-weight: 600; }
+.list .main > button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.list .time { width: 78px; flex: none; font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.25; }
+.list .time small { display: block; color: var(--muted); font-weight: 400; font-size: 14px; }
+.list > li.now { box-shadow: inset 4px 0 0 var(--accent); }
+.list .side { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.tag { display: inline-block; padding: 2px 10px; border-radius: 99px; background: var(--good-bg); color: var(--good); font-size: 14px; font-weight: 600; font-style: normal; }
+.tag.plain { background: var(--fill); color: var(--muted); }
+.tag.bad { background: var(--bad-bg); color: var(--bad); }
+
+.box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: grid; gap: 14px; }
+
+.signin { max-width: 420px; padding-top: 12vh; }
+
+/* ---------- the screen in class ---------- */
+
+.stage {
+  --bg: #ffffff;
+  --card: #ffffff;
+  --text: #141828;
+  --muted: #5c6379;
+  --line: rgba(20, 24, 40, 0.12);
+  --fill: rgba(60, 68, 110, 0.09);
+  --accent-text: #3a49d6;
+  --good: #0b8a50;
+  --good-bg: #dff5ea;
+  --bad: #c92a3b;
+  --bad-bg: #fde5e8;
+  --seat: #e1e3ee;
+  color-scheme: light;
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+.stage > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 28px; border-bottom: 1px solid var(--line); }
+.stage h1 { font-size: clamp(22px, 3vw, 38px); }
+.stage .board { display: grid; grid-template-columns: auto minmax(260px, 1fr); gap: 4vw; align-items: center; justify-content: center; padding: 24px 28px; max-width: 1400px; width: 100%; margin: 0 auto; }
+.code { width: min(74vh, 52vw); aspect-ratio: 1; display: block; }
+.code svg { display: block; width: 100%; height: 100%; }
+.code.waiting { opacity: 0.12; }
+.tally { display: grid; gap: 22px; align-content: center; }
+.count { font-variant-numeric: tabular-nums; font-weight: 800; line-height: 0.95; font-size: clamp(76px, 13vw, 190px); letter-spacing: -0.04em; }
+.count small { display: block; font-size: clamp(20px, 2.6vw, 34px); font-weight: 600; letter-spacing: 0; color: var(--muted); margin-top: 10px; }
+/* One seat for each student; they fill as students check in. */
+.seats { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; max-width: 460px; }
+.seats.many { grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 4px; }
+.seats i { aspect-ratio: 1; border-radius: 22%; background: var(--seat); transition: background-color 0.4s, transform 0.4s; }
+.seats i.on { background: var(--good); }
+.seats i.fresh { animation: sit 0.5s ease-out; }
+@keyframes sit { 40% { transform: scale(1.35); } }
+.how { font-size: clamp(17px, 1.7vw, 24px); }
+.offline { background: var(--bad-bg); color: var(--bad); padding: 10px 14px; border-radius: 12px; font-weight: 600; }
+
+.names { position: fixed; top: 0; bottom: 0; right: 0; width: min(440px, 100%); overflow: auto; background: var(--card); border-left: 1px solid var(--line); box-shadow: -20px 0 40px -30px rgba(20, 24, 40, 0.5); padding: 18px 16px 40px; display: flex; flex-direction: column; gap: 12px; z-index: 2; }
+.names > * { flex: none; }
+.names header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.roll { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.roll li + li { border-top: 1px solid var(--line); }
+.roll button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; background: none; text-align: left; cursor: pointer; }
+.roll button span { flex: 1; min-width: 0; display: grid; }
+.roll small { color: var(--muted); font-size: 14px; }
+
+.closed .code { width: min(calc(100vh - 140px), 60vw); }
+.closed .tally { gap: 16px; }
+.closed .board { gap: 3vw; padding-top: 12px; padding-bottom: 12px; }
+.closed .count { font-size: clamp(56px, 8vw, 120px); }
+.absent { max-height: 30vh; overflow: auto; font-size: 16px; }
+.absent li { padding: 4px 0; border-top: 1px solid var(--line); }
+
+@media (max-aspect-ratio: 1/1), (max-width: 720px) {
+  .stage .board { grid-template-columns: 1fr; justify-items: center; gap: 24px; align-content: start; padding: 16px; }
+  .stage > header { padding: 14px 16px; }
+  .code, .closed .code { width: min(100%, 70vh); }
+  .tally { width: 100%; justify-items: center; text-align: center; }
+  .seats { width: 100%; }
+}
+
+/* ---------- the student's phone ---------- */
+
+.phone { max-width: 440px; margin: 0 auto; padding: 36px 20px 48px; display: grid; gap: 18px; }
+.phone .btn { min-height: 54px; font-size: 18px; width: 100%; }
+.phone input { font-size: 20px; min-height: 56px; }
+.who { font-size: 28px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.here { min-height: 150px !important; border-radius: 28px !important; font-size: 30px !important; }
+.done { justify-items: center; text-align: center; }
+.mark { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; background: var(--good-bg); color: var(--good); animation: sit 0.6s ease-out; }
+.mark svg { width: 62px; height: 62px; }
+.busy { width: 34px; height: 34px; border-radius: 50%; border: 4px solid var(--fill); border-top-color: var(--accent); animation: spin 0.9s linear infinite; justify-self: center; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

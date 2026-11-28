@@ -34,6 +34,9 @@ export function subscribe(fn: () => void) {
 }
 export const redraw = () => listeners.forEach((fn) => fn());
 
+/** What goes in a backup file: everything but the sign-in to the class page. */
+export const backupText = () => JSON.stringify(db.qr ? { ...db, qr: { ...db.qr, server: undefined } } : db);
+
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 export function isDatabase(v: unknown): v is Database {
@@ -176,6 +179,7 @@ export async function eraseAll() {
     d.sections = [];
     d.quizzes = [];
     delete d.timetable;
+    delete d.qr;
   });
   // Overwrite the automatic backup too, so "erase" really erases.
   await update(() => {});
@@ -191,5 +195,14 @@ export function mergeBackup(incoming: Database) {
     d.quizzes = merge(d.quizzes, incoming.quizzes);
     d.submissions = merge(d.submissions, incoming.submissions);
     if (isTimetable(incoming.timetable)) d.timetable = mergeTimetables(d.timetable, incoming.timetable);
+    if (incoming.qr && Array.isArray(incoming.qr.records)) {
+      const records = new Map([...(d.qr?.records ?? []), ...incoming.qr.records].map((r) => [r.session, r]));
+      d.qr = {
+        // The sign-in to the class page stays as it is on this phone.
+        server: d.qr?.server,
+        classes: { ...d.qr?.classes, ...incoming.qr.classes },
+        records: [...records.values()].sort((a, b) => b.started - a.started),
+      };
+    }
   });
 }

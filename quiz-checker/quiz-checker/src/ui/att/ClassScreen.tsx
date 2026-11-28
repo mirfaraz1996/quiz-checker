@@ -1,5 +1,7 @@
 /** One class: tap the absent students, check, and save to SAP. */
 import { useEffect, useState } from 'preact/hooks';
+import { fillFrom, type Fill } from '../../core/qr';
+import { markSaved, qr, record } from '../../qr/actions';
 import { att, explain, loadClass, reviewOnSap, saveClass } from '../../att/session';
 import type { ClassView, PortalError, Row, SaveHooks, SaveRequest } from '../../att/portal';
 import { haptic } from '../../device';
@@ -11,6 +13,7 @@ import { Avatar, Empty, Screen, Search, Segmented, Toggle } from '../parts';
 import { plural } from '../queries';
 import { today } from '../theme';
 import { dayName, longDay, lookAtSap, shareReport, signIn } from './common';
+import { sendList } from './sendList';
 
 type Step = Parameters<NonNullable<SaveHooks['step']>>[0];
 const STEPS: Step[] = ['open', 'mark', 'check', 'save', 'verify'];
@@ -110,7 +113,36 @@ function Review(props: { date: string; klass: ClassView; absent: Row[]; returnin
   );
 }
 
-export function ClassScreen({ date }: { date: string }) {
+/** What was filled in from QR attendance, and who needs a second look. */
+function Filled({ fill, locked }: { fill: Fill; locked: boolean }) {
+  const some = (names: string[]) => `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}`;
+  if (!fill.same)
+    return (
+      <div class="notice trouble" role="alert">
+        This QR attendance does not look like this class: {fill.present ? `only ${fill.present}` : 'none'} of the students who
+        checked in {fill.present === 1 ? 'is' : 'are'} on SAP’s list. Nothing was filled in. Check the SAP class and date.
+      </div>
+    );
+  return (
+    <div class="notice filled" role="status">
+      <span class="line">
+        {locked
+          ? `QR attendance had ${fill.present} of these students present.`
+          : `Filled in from QR attendance: ${fill.present} present, ${fill.absent.length} absent. Check, then save.`}
+      </span>
+      {fill.unlisted.length > 0 && (
+        <span class="line">
+          Not on the class page list, so they could not check in: {some(fill.unlisted.map((s) => s.name))}.
+        </span>
+      )}
+      {fill.strangers.length > 0 && (
+        <span class="line">Checked in but not in this SAP class: {some(fill.strangers)}.</span>
+      )}
+    </div>
+  );
+}
+
+export function ClassScreen({ date, result }: { date: string; result?: string }) {
   const nav = useNav();
   const [course] = useState(() => att.course?.key ?? '');
   const [title] = useState(() => att.course?.title ?? '');
@@ -121,6 +153,7 @@ export function ClassScreen({ date }: { date: string }) {
   const [query, setQuery] = useState('');
   const [show, setShow] = useState<'all' | 'absent'>('all');
   const [attempt, setAttempt] = useState(0);
+  const [fill, setFill] = useState<Fill | null>(null);
   const future = date > today();
   const offline = !att.connected || att.stale;
 
@@ -148,6 +181,22 @@ export function ClassScreen({ date }: { date: string }) {
   const list = rows.filter(
     (r) => (show === 'all' || isAbsent(r)) && (!wanted || `${r.name} ${r.no} ${r.reg}`.toLowerCase().includes(wanted)),
   );
+
+  // Fill in the marks from QR attendance, once. The teacher's own changes stay after that.
+  useEffect(() => {
+    const scanned = result ? record(result) : undefined;
+    if (!klass || fill || !scanned) return;
+    const sent = scanned.list ?? qr().classes[scanned.classId]?.students;
+    const found = fillFrom(scanned.present, sent, klass.rows);
+    setFill(found);
+    if (found.same && !locked)
+      setChoices(Object.fromEntries(klass.rows.map((r) => [r.no, found.absent.includes(r.no)])));
+  }, [klass]);
+
+  // SAP may already hold exactly these marks.
+  useEffect(() => {
+    if (result && fill?.same && klass?.completed && !changed.length && !record(result)?.saved) markSaved(result);
+  }, [fill, klass, changed.length]);
 
   const toggle = (r: Row) => {
     haptic();
@@ -218,6 +267,7 @@ export function ClassScreen({ date }: { date: string }) {
           : undefined,
       });
       setCover(null);
+      if (result && fill?.same) markSaved(result);
       haptic('success');
       showToast('Saved and checked in SAP');
       nav.back();
@@ -327,6 +377,7 @@ export function ClassScreen({ date }: { date: string }) {
               <span>Absent</span>
             </div>
           </div>
+          {fill && <Filled fill={fill} locked={locked} />}
           <p class="hint">
             {locked
               ? 'SAP has locked these marks, so they can only be read.'
@@ -351,6 +402,20 @@ export function ClassScreen({ date }: { date: string }) {
             </div>
           ) : (
             <p class="muted">{wanted ? `Nobody matches “${query.trim()}”.` : 'Nobody is marked absent.'}</p>
+          )}
+          {rows.length > 0 && att.course?.key === course && (
+            <button
+              class="btn plain"
+              onClick={() => {
+                haptic();
+                sendList(
+                  att.course!,
+                  rows.map(({ no, reg, name }) => ({ no, reg, name })),
+                );
+              }}
+            >
+              Use this list for QR attendance
+            </button>
           )}
         </>
       )}

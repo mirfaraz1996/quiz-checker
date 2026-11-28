@@ -3,8 +3,9 @@
 Scan a filled answer key, scan the stack of student sheets, and get marks by section and quiz.
 Import a teachers' timetable PDF to see your classes, a countdown to the next one, and who is free.
 Mark attendance on your university's SAP page with a phone-sized screen.
-Marking and the timetable run entirely on the phone. Attendance talks only to your university. No account with anyone else,
-no AI subscription.
+Let students mark themselves present by scanning a QR code in class, then fill SAP from the result.
+Marking and the timetable run entirely on the phone. SAP attendance talks only to your university. QR attendance needs a
+free Cloudflare account for the page the students open. No AI subscription.
 
 - **Part 1:** put the app on GitHub (once)
 - **Part 2:** build it (about 10 minutes, on GitHub's Mac)
@@ -12,6 +13,7 @@ no AI subscription.
 - **Part 4:** mark a quiz
 - **Part 5:** use the timetable
 - **Part 6:** mark attendance
+- **Part 7:** QR attendance
 
 ## Part 1. Put the code on GitHub
 
@@ -150,8 +152,70 @@ read back as you chose them. Anything else is reported as not saved or not confi
 - If the app cannot do a step, use **Choose on SAP** and do it on SAP's page. The app takes over when the calendar shows.
 - For another year or session, use **Choose on the SAP page**.
 - You sign in again after the app has been closed. Your password is typed into the university's page and is not stored by
-  the app. Student names and numbers are never saved on the phone or included in backups or reports.
+  the app. Student names and numbers read from SAP are saved on the phone (and in backups) only if you use a class list
+  for QR attendance. Reports never include them.
 - If something fails, press **Share a report** and send that text with a description of what was on screen.
+
+## Part 7. QR attendance
+
+Students scan a changing QR code on the classroom screen. When you stop, the screen shows a closing code. Your phone
+scans it and fills the absences into SAP for you to check and save.
+
+The screen and the students' phones use a small **class page** that runs on Cloudflare's free plan. The classroom
+computer, the students and your phone (for sending lists) need internet.
+
+### Set up the class page (once)
+
+1. Upload the project to GitHub as usual, including the `cloudflare` folder.
+2. Make a free account at dash.cloudflare.com and verify your email.
+3. Open **Workers & Pages**, choose **Create application**, then connect **GitHub** and pick the `quiz-checker`
+   repository. If asked first, choose your `workers.dev` name; it becomes part of the address.
+4. In the settings before deploying:
+   - Project (Worker) name: `qr-attendance`. It must be exactly this.
+   - Root directory (may be under advanced settings): the folder that holds `wrangler.jsonc`. If you uploaded the
+     project inside two folders, that is `quiz-checker/quiz-checker/cloudflare`; otherwise `cloudflare`.
+   - Build command: leave empty. Deploy command: `npx wrangler deploy`.
+5. Press **Save and Deploy** and wait for it to finish.
+6. Open the Worker, then **Settings > Variables and Secrets > Add**. Type **Secret**, name `TEACHER_PASSCODE`, value: a
+   passcode of at least 8 characters that students cannot guess. Press **Deploy**.
+7. Open the Worker's address (it looks like `https://qr-attendance.yourname.workers.dev`) on the **school Wi-Fi** and
+   sign in. Try it on a phone on the same Wi-Fi too, in case the school blocks the address.
+
+Later uploads to GitHub update the class page by themselves.
+
+### Add your classes (once a semester)
+
+- On the class page, **Upload timetable**, choose the teachers' PDF and your name. Or, in the app: **Attendance > QR
+  attendance**, connect with the address and passcode, then **Send my timetable**.
+- Each class needs a student list, one of these ways:
+  - In the app, open the class in SAP attendance, open any date, and tap **Use this list for QR attendance** at the
+    bottom. This is the best way: it also remembers which SAP class it is.
+  - On the class page, open the class and paste the list (rows from a spreadsheet work).
+  - In the app, **Classes and student lists**, use a list from Marking.
+
+### Every class
+
+1. Open the class page on the classroom computer and sign in. Today's classes are at the top. Press **Start**.
+2. Students scan the code with their phone camera and tap **I'm here**. The first time, they type their student or
+   registration number and confirm their name; that phone is then theirs. The screen counts them as they arrive.
+3. **Names** shows who is missing. Press a name to mark or remove someone, for example a student without a phone.
+4. **Stop and show code**.
+5. In the app: **Attendance > QR attendance > Scan closing code**, then **Mark in SAP**. Check the marks and save.
+
+Sign out of the class page on a shared computer.
+
+### What it protects against, and what it doesn't
+
+The code changes every 10 seconds and each phone is tied to one student number, so a photo of the code goes stale fast
+and one phone cannot mark two registered students. It cannot know that the person holding the phone is its owner, or
+that a code was not passed on live over a video call. Glance at the count against the room. If a student changes phone,
+or someone registered the wrong number, open the class on the class page and press **Reset phone**.
+
+### What is stored where
+
+The class page keeps your class names, times, student names and numbers, attendance (for about 200 days) and a scrambled
+id for each registered phone, in your own Cloudflare account. Ask whether your university allows that. Delete a class
+there to remove its list and attendance.
 
 ## For developers
 
@@ -167,4 +231,8 @@ npm run dev     # screens in a desktop browser (no camera or text recognition th
 - `plugins/sheet-scanner` is the Swift code (Apple document camera and Vision text recognition).
 - `src/att` drives the SAP page: `driver.js` runs inside it, `portal.ts` does the steps and checks, `session.ts` holds
   what is on screen. `plugins/portal-view` is the Swift code for the second web view.
+- `cloudflare/` is the class page: `src/app.js` holds its rules (tested by `tests/classpage.test.ts`), `public/` its
+  screens. `npm run build:web` rebuilds `public/lib` after changing the timetable reader. `src/core/qr.ts` is shared by
+  the app and the page; `src/qr` and `src/ui/att/Qr.tsx` are the app's side. Try it locally with
+  `cd cloudflare && npm ci && npm run dev` and a `.dev.vars` file holding `TEACHER_PASSCODE=...`.
 - `training/train.py` retrains the letter model on EMNIST Letters (Cohen, Afshar, Tapson, van Schaik, 2017).

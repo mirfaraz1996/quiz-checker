@@ -1,0 +1,599 @@
+// Every rule of the class page: sign-in, classes, the changing QR code, student
+// phones and results. Nothing here is specific to Cloudflare, so the main
+// project's tests run it with plain Node.
+
+/** The code on the screen changes this often. */
+export const ROTATE = 10_000;
+/** Older codes still accepted, so a code works for 20 to 30 seconds. */
+const OLD_CODES = 2;
+/** Time a student has, after scanning, to register and tap "I'm here". */
+const TICKET = 3 * 60_000;
+const TEACHER_HOURS = 12;
+const OPEN_LIMIT = 6 * 3600_000;
+const HISTORY = 200 * 86400_000;
+const PHONE_DAYS = 400; // the longest a browser keeps a cookie
+const TRIES = 6;
+const WRONG_PASSCODES = 20;
+export const PASSCODE_LENGTH = 8;
+
+const SCHEMA = [
+  'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)',
+  `CREATE TABLE IF NOT EXISTS classes (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, detail TEXT NOT NULL, course TEXT NOT NULL,
+    slots TEXT NOT NULL, students TEXT NOT NULL, timetable INTEGER NOT NULL, updated INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY, class TEXT NOT NULL, date TEXT NOT NULL, started INTEGER NOT NULL, ended INTEGER)`,
+  // The screen in class asks every few seconds; these keep that from reading every old session.
+  'CREATE INDEX IF NOT EXISTS sessions_open ON sessions (ended, started)',
+  'CREATE INDEX IF NOT EXISTS sessions_started ON sessions (started)',
+  `CREATE TABLE IF NOT EXISTS marks (
+    session TEXT NOT NULL, no TEXT NOT NULL, at INTEGER NOT NULL, how TEXT NOT NULL, PRIMARY KEY (session, no))`,
+  `CREATE TABLE IF NOT EXISTS phones (
+    device TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL)`,
+];
+
+class Refusal extends Error {
+  constructor(status, message, reason) {
+    super(message);
+    this.status = status;
+    this.reason = reason;
+  }
+}
+const refuse = (status, message, reason) => {
+  throw new Refusal(status, message, reason);
+};
+
+/** "023-23-0123" and "023 23 0123" are the same number. */
+export const plain = (id) => String(id ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+const idsOf = (s) => [plain(s.no), plain(s.reg)].filter(Boolean);
+const sameStudent = (student, ids) => idsOf(student).some((id) => ids.includes(id));
+
+const text = (value, max) =>
+  String(value ?? '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .trim()
+    .slice(0, max);
+
+function cleanStudents(list) {
+  if (!Array.isArray(list)) refuse(400, 'The student list is not a list.');
+  if (list.length > 600) refuse(400, 'A class can have at most 600 students.');
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    // Commas separate the numbers inside the closing code.
+    const no = text(raw?.no, 30).replace(/,/g, '');
+    const reg = text(raw?.reg, 30).replace(/,/g, '');
+    const ids = idsOf({ no, reg });
+    if (!plain(no) || ids.some((id) => seen.has(id))) continue;
+    ids.forEach((id) => seen.add(id));
+    out.push({ no, reg, name: text(raw?.name, 80) || no });
+  }
+  return out;
+}
+
+function cleanSlots(list) {
+  if (!Array.isArray(list)) return [];
+  const minute = (n) => Number.isInteger(n) && n >= 0 && n <= 1440;
+  return list
+    .slice(0, 40)
+    .filter((s) => Number.isInteger(s?.day) && s.day >= 0 && s.day <= 6 && minute(s.start) && minute(s.end) && s.start < s.end)
+    .map((s) => ({ day: s.day, start: s.start, end: s.end, room: text(s.room, 60) }));
+}
+
+const base64url = (bytes) =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+const random = (n) => base64url(crypto.getRandomValues(new Uint8Array(n)));
+
+/** Compares two strings without giving away where they differ. */
+function same(a, b) {
+  let wrong = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) wrong |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0);
+  return wrong === 0;
+}
+
+/**
+ * The text of the closing QR code. A smaller code is easier to scan, so the
+ * beginning the numbers share is written once and, when what is left is all
+ * digits, only the step from each number to the next.
+ */
+export function closingCode(r) {
+  const sorted = r.present.slice().sort();
+  let prefix = sorted.length > 1 ? sorted[0] : '';
+  while (!sorted.every((no) => no.startsWith(prefix))) prefix = prefix.slice(0, -1);
+  let rest = sorted.map((no) => no.slice(prefix.length));
+  let width = rest[0]?.length ?? 0;
+  // Up to 15 digits stay exact as a number.
+  if (!(width > 0 && width <= 15 && rest.every((x) => x.length === width && /^\d+$/.test(x)))) width = 0;
+  if (width) rest = rest.map((x, i) => (Number(x) - (i ? Number(rest[i - 1]) : 0)).toString(36));
+  const json = JSON.stringify({
+    s: r.id,
+    d: r.date,
+    t: r.started,
+    c: r.class,
+    n: r.name,
+    k: r.course,
+    o: r.total,
+    p: prefix,
+    w: width,
+    a: rest.join(width ? '.' : ','),
+    x: sorted.length,
+  });
+  // Plain characters only, so every QR reader gets the same text back.
+  return 'QCA1:' + json.replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
+/**
+ * @param query runs one SQL statement and returns its rows
+ * @param passcode the teacher's passcode, set as a secret in Cloudflare
+ * @param transaction runs several writes as one
+ */
+export function createApp({ query, passcode, now = Date.now, transaction = (run) => run() }) {
+  for (const statement of SCHEMA) query(statement);
+  const one = (sql, ...values) => query(sql, ...values)[0] ?? null;
+
+  let secret = one("SELECT v FROM meta WHERE k = 'secret'")?.v;
+  if (!secret) {
+    secret = random(32);
+    query("INSERT INTO meta (k, v) VALUES ('secret', ?)", secret);
+  }
+
+  let key;
+  async function sign(value, length = 22) {
+    key ??= await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
+      'sign',
+    ]);
+    const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
+    return base64url(new Uint8Array(mac)).slice(0, length);
+  }
+
+  // ---------- the teacher ----------
+
+  const current = () => String(passcode() ?? '').trim();
+  const ready = () => current().length >= PASSCODE_LENGTH;
+  const needPasscode = () => {
+    if (!ready())
+      refuse(
+        503,
+        `Add a secret named TEACHER_PASSCODE, at least ${PASSCODE_LENGTH} characters long, in this Worker’s settings in Cloudflare.`,
+        'setup',
+      );
+  };
+
+  /** Changing the passcode signs every browser and phone out. */
+  const pass = async (kind, stamp) => `${kind}.${stamp}.${await sign(`${kind}|${stamp}|${await sign('pass|' + current())}`)}`;
+
+  async function isTeacher(request) {
+    if (!ready()) return false;
+    const header = request.headers.get('authorization') ?? '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : cookie(request, 'qa_teacher');
+    const [kind, stamp] = String(token ?? '').split('.');
+    if (kind !== (header ? 'app' : 'web') || !/^\d+$/.test(stamp)) return false;
+    if (kind === 'web' && +stamp < now()) return false;
+    return same(token, await pass(kind, stamp));
+  }
+
+  const wrong = new Map();
+  async function checkPasscode(request, given) {
+    needPasscode();
+    const from = request.headers.get('cf-connecting-ip') ?? '';
+    let tally = wrong.get(from);
+    if (!tally || now() - tally.since > 600_000) tally = { count: 0, since: now() };
+    if (tally.count >= WRONG_PASSCODES) refuse(429, 'Too many wrong passcodes. Wait ten minutes.');
+    if (!same(await sign('pass|' + String(given ?? '').trim()), await sign('pass|' + current()))) {
+      tally.count++;
+      wrong.set(from, tally);
+      refuse(401, 'That passcode is not right.', 'passcode');
+    }
+    wrong.delete(from);
+  }
+
+  // ---------- classes ----------
+
+  const classRow = (id) => {
+    const row = one('SELECT * FROM classes WHERE id = ?', id);
+    return row && { ...row, slots: JSON.parse(row.slots), students: JSON.parse(row.students) };
+  };
+  const needClass = (id) => classRow(id) ?? refuse(404, 'That class is no longer here.');
+
+  function saveClasses(body) {
+    const list = body.classes;
+    if (!Array.isArray(list) || list.length > 80) refuse(400, 'Send between 0 and 80 classes.');
+    const fromTimetable = body.timetable === true;
+    transaction(() => {
+      const sent = new Set();
+      for (const raw of list) {
+        const id = String(raw?.id ?? '');
+        if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) refuse(400, 'A class has no usable id.');
+        sent.add(id);
+        const old = classRow(id);
+        const students = raw.students === undefined ? null : cleanStudents(raw.students);
+        const next = {
+          name: raw.name === undefined ? (old?.name ?? '') : text(raw.name, 120),
+          detail: raw.detail === undefined ? (old?.detail ?? '') : text(raw.detail, 160),
+          course: raw.course === undefined || raw.course === '' ? (old?.course ?? '') : text(raw.course, 200),
+          slots: raw.slots === undefined ? (old?.slots ?? []) : cleanSlots(raw.slots),
+          // An empty list never wipes the one that is there; use "clear" for that.
+          students: students && (students.length || raw.clear === true) ? students : (old?.students ?? []),
+        };
+        if (!next.name) refuse(400, 'Every class needs a name.');
+        query(
+          `INSERT OR REPLACE INTO classes (id, name, detail, course, slots, students, timetable, updated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          id,
+          next.name,
+          next.detail,
+          next.course,
+          JSON.stringify(next.slots),
+          JSON.stringify(next.students),
+          fromTimetable || old?.timetable ? 1 : 0,
+          now(),
+        );
+      }
+      // A new timetable takes classes that are no longer in it off the week.
+      if (fromTimetable && sent.size)
+        for (const { id } of query('SELECT id FROM classes WHERE timetable = 1'))
+          if (!sent.has(id)) query("UPDATE classes SET slots = '[]' WHERE id = ?", id);
+      if (query('SELECT id FROM classes').length > 120) refuse(400, 'Delete some old classes first.');
+    });
+  }
+
+  // ---------- sessions ----------
+
+  function closeOld() {
+    query('UPDATE sessions SET ended = started + ? WHERE ended IS NULL AND started < ?', OPEN_LIMIT, now() - OPEN_LIMIT);
+  }
+  const sessionRow = (id) => (closeOld(), one('SELECT * FROM sessions WHERE id = ?', id));
+  const needSession = (id) => sessionRow(id) ?? refuse(404, 'That attendance is no longer here.');
+
+  const summary = (s) => {
+    const k = classRow(s.class);
+    const on = new Set((k?.students ?? []).map((x) => x.no));
+    const marks = query("SELECT no FROM marks WHERE session = ? AND how != 'removed'", s.id);
+    return {
+      ...s,
+      name: k?.name ?? '',
+      detail: k?.detail ?? '',
+      course: k?.course ?? '',
+      total: on.size,
+      present: marks.filter((m) => on.has(m.no)).length,
+    };
+  };
+
+  async function live(s) {
+    const k = needClass(s.class);
+    const marks = new Map(query('SELECT no, at, how FROM marks WHERE session = ?', s.id).map((m) => [m.no, m]));
+    const students = k.students.map((x) => {
+      const m = marks.get(x.no);
+      const here = !!m && m.how !== 'removed';
+      return { no: x.no, reg: x.reg, name: x.name, present: here, at: here ? m.at : null, how: here ? m.how : null };
+    });
+    const present = students.filter((x) => x.present);
+    const out = {
+      id: s.id,
+      class: s.class,
+      date: s.date,
+      started: s.started,
+      ended: s.ended,
+      name: k.name,
+      detail: k.detail,
+      course: k.course,
+      total: students.length,
+      present: present.length,
+      students,
+    };
+    if (s.ended) out.code = closingCode({ ...out, present: present.map((x) => x.no) });
+    else {
+      const t = now();
+      const window = Math.floor(t / ROTATE);
+      out.token = `${s.id}.${window}.${await sign(`code|${s.id}|${window}`, 12)}`;
+      out.next = (window + 1) * ROTATE - t;
+    }
+    return out;
+  }
+
+  function start(body) {
+    const k = needClass(String(body.class ?? ''));
+    const date = String(body.date ?? '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) refuse(400, 'The date is missing.');
+    if (!k.students.length) refuse(409, 'Add this class’s student list first.', 'students');
+    return transaction(() => {
+      closeOld();
+      const open = one('SELECT * FROM sessions WHERE ended IS NULL AND class = ? AND date = ?', k.id, date);
+      if (open) return open;
+      // The teacher is in one room at a time.
+      query('UPDATE sessions SET ended = ? WHERE ended IS NULL', now());
+      for (const { id } of query('SELECT id FROM sessions WHERE started < ?', now() - HISTORY)) remove(id);
+      const id = random(9);
+      query('INSERT INTO sessions (id, class, date, started, ended) VALUES (?, ?, ?, ?, NULL)', id, k.id, date, now());
+      return one('SELECT * FROM sessions WHERE id = ?', id);
+    });
+  }
+
+  function remove(id) {
+    query('DELETE FROM marks WHERE session = ?', id);
+    query('DELETE FROM sessions WHERE id = ?', id);
+  }
+
+  // ---------- students ----------
+
+  const tries = new Map();
+
+  async function readCode(token) {
+    const [id, window, mac] = String(token ?? '').split('.');
+    const fresh = Math.floor(now() / ROTATE) - Number(window);
+    if (!mac || !/^\d+$/.test(window) || !same(mac, await sign(`code|${id}|${window}`, 12)))
+      refuse(400, 'That is not a class code. Scan the one on the screen.', 'expired');
+    if (fresh > OLD_CODES || fresh < -1) refuse(410, 'That code has expired. Scan the one on the screen now.', 'expired');
+    return id;
+  }
+
+  async function readTicket(ticket) {
+    const [id, until, nonce, mac] = String(ticket ?? '').split('.');
+    if (!mac || !same(mac, await sign(`ticket|${id}|${until}|${nonce}`))) refuse(400, 'Scan the code on the screen again.', 'expired');
+    if (+until < now()) refuse(410, 'You took a while. Scan the code on the screen again.', 'expired');
+    return { id, nonce };
+  }
+
+  const openSession = (id) => {
+    const s = sessionRow(id);
+    if (!s || s.ended) refuse(410, 'Attendance for this class has closed.', 'closed');
+    return s;
+  };
+
+  const phoneId = async (request) => {
+    const value = cookie(request, 'qa_phone');
+    return value && /^[A-Za-z0-9_-]{20,60}$/.test(value) ? { value, hash: await sign('phone|' + value) } : null;
+  };
+  const owner = (phone) => (phone ? one('SELECT * FROM phones WHERE device = ?', phone.hash) : null);
+  const mine = (klass, row) => klass.students.find((s) => sameStudent(s, [row.a, row.b].filter(Boolean)));
+  const markOf = (session, no) => one('SELECT * FROM marks WHERE session = ? AND no = ?', session, no);
+
+  /** What the student's page shows once we know which phone this is. */
+  function greeting(s, klass, row) {
+    if (!row) return { me: null };
+    const student = mine(klass, row);
+    if (!student) return { me: { name: row.name, listed: false } };
+    const mark = markOf(s.id, student.no);
+    return {
+      me: { name: student.name, no: student.no, listed: true },
+      present: !!mark && mark.how !== 'removed',
+      removed: mark?.how === 'removed',
+      at: mark?.at ?? null,
+    };
+  }
+
+  function markPresent(s, student) {
+    const mark = markOf(s.id, student.no);
+    if (mark?.how === 'removed') refuse(409, 'Your teacher removed your mark for this class. Speak to them.', 'removed');
+    if (!mark) query("INSERT INTO marks (session, no, at, how) VALUES (?, ?, ?, 'scan')", s.id, student.no, now());
+    return { me: { name: student.name, no: student.no, listed: true }, present: true, at: mark?.at ?? now() };
+  }
+
+  function findByNumber(klass, id, nonce) {
+    const count = (tries.get(nonce) ?? 0) + 1;
+    if (tries.size > 5000) tries.clear();
+    tries.set(nonce, count);
+    if (count > TRIES) refuse(429, 'Too many tries. Scan the code on the screen again.', 'expired');
+    const wanted = plain(id);
+    const student = wanted && klass.students.find((s) => sameStudent(s, [wanted]));
+    return student || refuse(404, 'That number is not on this class’s list. Check it and try again.', 'unknown');
+  }
+
+  function claimable(student, phone) {
+    const ids = idsOf(student);
+    const held = query('SELECT * FROM phones').find((p) => [p.a, p.b].some((x) => x && ids.includes(x)));
+    if (held && held.device !== phone?.hash)
+      refuse(409, 'That number is already registered on another phone. Your teacher can reset it.', 'taken');
+    const own = owner(phone);
+    if (own && !sameStudent(student, [own.a, own.b].filter(Boolean)))
+      refuse(409, `This phone is registered to ${own.name}.`, 'owned');
+  }
+
+  async function student(action, request, body, secure) {
+    const phone = await phoneId(request);
+    const keep = (value) => setCookie('qa_phone', value, PHONE_DAYS * 86400, 'Lax', secure);
+
+    if (action === 'scan') {
+      const id = await readCode(body.token);
+      const until = now() + TICKET;
+      const nonce = random(9);
+      const ticket = `${id}.${until}.${nonce}.${await sign(`ticket|${id}|${until}|${nonce}`)}`;
+      const s = openSession(id);
+      const klass = needClass(s.class);
+      const row = owner(phone);
+      return reply(
+        { ticket, class: { name: klass.name, detail: klass.detail }, ...greeting(s, klass, row) },
+        200,
+        row ? keep(phone.value) : null,
+      );
+    }
+
+    const { id, nonce } = await readTicket(body.ticket);
+    // A new phone gets its number now; it is only remembered if registering works.
+    const device = phone ?? (await (async () => {
+      const value = random(24);
+      return { value, hash: await sign('phone|' + value) };
+    })());
+    // No awaiting from here on, so two phones cannot claim one number at once.
+    const s = openSession(id);
+    const klass = needClass(s.class);
+
+    if (action === 'present') {
+      const row = owner(phone) ?? refuse(409, 'This phone is not registered yet.', 'unregistered');
+      const found = mine(klass, row) ?? refuse(409, 'You are not on this class’s list. Tell your teacher.', 'unlisted');
+      return reply(markPresent(s, found), 200, keep(phone.value));
+    }
+
+    if (action === 'lookup' || action === 'register') {
+      const found = findByNumber(klass, body.id, nonce);
+      claimable(found, phone);
+      if (action === 'lookup') return reply({ name: found.name, no: found.no });
+      return transaction(() => {
+        query(
+          'INSERT OR REPLACE INTO phones (device, a, b, name, at) VALUES (?, ?, ?, ?, ?)',
+          device.hash,
+          plain(found.no),
+          plain(found.reg),
+          found.name,
+          now(),
+        );
+        // Registering is kept even if this class's mark was removed.
+        const mark = markOf(s.id, found.no);
+        const result = mark?.how === 'removed' ? greeting(s, klass, owner(device)) : markPresent(s, found);
+        return reply(result, 200, keep(device.value));
+      });
+    }
+    return refuse(404, 'Not found.');
+  }
+
+  // ---------- requests ----------
+
+  async function route(request) {
+    const url = new URL(request.url);
+    const secure = url.protocol === 'https:';
+    const path = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
+    const method = request.method;
+
+    let body = {};
+    if (method === 'POST' || method === 'PUT') {
+      // Other websites cannot send this type without asking first.
+      if (!(request.headers.get('content-type') ?? '').startsWith('application/json')) refuse(415, 'Send JSON.');
+      const raw = await request.text();
+      if (raw.length > 1_500_000) refuse(413, 'That is too much at once.');
+      try {
+        body = JSON.parse(raw || '{}') ?? {};
+      } catch {
+        refuse(400, 'That was not valid JSON.');
+      }
+    }
+
+    const [area, a, b] = path;
+    if (area === 'info' && method === 'GET') return reply({ app: 'qr-attendance', version: 1, ready: ready() });
+    if (area === 'student' && method === 'POST') return student(a, request, body, secure);
+    if (area === 'login' && method === 'POST') {
+      await checkPasscode(request, body.passcode);
+      const token = await pass('web', now() + TEACHER_HOURS * 3600_000);
+      return reply({ ok: true }, 200, setCookie('qa_teacher', token, TEACHER_HOURS * 3600, 'Strict', secure));
+    }
+    if (area === 'logout' && method === 'POST') return reply({ ok: true }, 200, setCookie('qa_teacher', '', 0, 'Strict', secure));
+    if (area === 'link' && method === 'POST') {
+      await checkPasscode(request, body.passcode);
+      return reply({ token: await pass('app', now()) });
+    }
+    if (area !== 'teacher') refuse(404, 'Not found.');
+
+    needPasscode();
+    if (!(await isTeacher(request))) refuse(401, 'Sign in with the teacher passcode.', 'signin');
+
+    if (a === 'state' && method === 'GET') {
+      closeOld();
+      const classes = query('SELECT id FROM classes ORDER BY name, detail').map(({ id }) => {
+        const k = classRow(id);
+        return { id, name: k.name, detail: k.detail, course: k.course, slots: k.slots, count: k.students.length };
+      });
+      const sessions = query('SELECT * FROM sessions ORDER BY started DESC LIMIT 40').map(summary);
+      return reply({ classes, sessions });
+    }
+    if (a === 'classes') {
+      if (!b && method === 'PUT') {
+        saveClasses(body);
+        return reply({ ok: true });
+      }
+      if (b && method === 'GET') {
+        const k = needClass(b);
+        const held = query('SELECT a, b FROM phones').flatMap((p) => [p.a, p.b]).filter(Boolean);
+        return reply({
+          id: k.id,
+          name: k.name,
+          detail: k.detail,
+          course: k.course,
+          slots: k.slots,
+          students: k.students.map((s) => ({ ...s, phone: sameStudent(s, held) })),
+        });
+      }
+      if (b && method === 'DELETE') {
+        transaction(() => {
+          for (const { id } of query('SELECT id FROM sessions WHERE class = ?', b)) remove(id);
+          query('DELETE FROM classes WHERE id = ?', b);
+        });
+        return reply({ ok: true });
+      }
+    }
+    if (a === 'unlink' && method === 'POST') {
+      const ids = idsOf(body);
+      if (!ids.length) refuse(400, 'Which student?');
+      for (const p of query('SELECT device, a, b FROM phones'))
+        if ([p.a, p.b].some((x) => x && ids.includes(x))) query('DELETE FROM phones WHERE device = ?', p.device);
+      return reply({ ok: true });
+    }
+    if (a === 'sessions') {
+      const action = path[3];
+      if (!b && method === 'POST') return reply(await live(start(body)));
+      if (b && !action && method === 'GET') return reply(await live(needSession(b)));
+      if (b && !action && method === 'DELETE') {
+        transaction(() => remove(b));
+        return reply({ ok: true });
+      }
+      if (b && method === 'POST') {
+        const s = needSession(b);
+        if (action === 'end') {
+          if (!s.ended) query('UPDATE sessions SET ended = ? WHERE id = ?', now(), b);
+        } else if (action === 'reopen') {
+          transaction(() => {
+            query('UPDATE sessions SET ended = ? WHERE ended IS NULL', now());
+            // Reopened sessions get their six hours again.
+            query('UPDATE sessions SET ended = NULL, started = ? WHERE id = ?', now(), b);
+          });
+        } else if (action === 'mark') {
+          const k = needClass(s.class);
+          const found = k.students.find((x) => x.no === body.no) ?? refuse(404, 'That student is not on the list.');
+          const how = body.present === true ? 'teacher' : 'removed';
+          query('INSERT OR REPLACE INTO marks (session, no, at, how) VALUES (?, ?, ?, ?)', b, found.no, now(), how);
+        } else refuse(404, 'Not found.');
+        return reply(await live(needSession(b)));
+      }
+    }
+    return refuse(404, 'Not found.');
+  }
+
+  return async function handle(request) {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: OPEN_TO_APP });
+    try {
+      return await route(request);
+    } catch (e) {
+      if (e instanceof Refusal) return reply({ error: e.message, reason: e.reason }, e.status);
+      console.error(e);
+      return reply({ error: 'Something went wrong on the class page.' }, 500);
+    }
+  };
+}
+
+// The app on the phone calls from its own address. It signs in with a token, never a cookie.
+const OPEN_TO_APP = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'access-control-allow-headers': 'authorization, content-type',
+  'access-control-max-age': '86400',
+};
+
+function reply(body, status = 200, setCookieHeader = null) {
+  const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...OPEN_TO_APP };
+  if (setCookieHeader) headers['set-cookie'] = setCookieHeader;
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+const setCookie = (name, value, seconds, sameSite, secure) =>
+  `${name}=${value}; Path=/api; Max-Age=${seconds}; HttpOnly; SameSite=${sameSite}${secure ? '; Secure' : ''}`;
+
+function cookie(request, name) {
+  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    if (key === name) return rest.join('=');
+  }
+  return null;
+}
