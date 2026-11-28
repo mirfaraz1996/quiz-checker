@@ -244,6 +244,79 @@ describe('checking in', () => {
   });
 });
 
+describe('what the teacher’s pages show', () => {
+  const overview = async (t: Awaited<ReturnType<typeof ready>>) => (await t.teacher.call('GET', 'teacher/overview')).data;
+
+  it('counts attendance while open and after it closes', async () => {
+    const t = await ready();
+    await t.phone('50000002');
+    expect((await overview(t)).sessions[0]).toMatchObject({ id: t.session, present: 1, total: 4, ended: null, sap: null });
+    await t.teacher.call('POST', `teacher/sessions/${t.session}/end`, {});
+    expect((await overview(t)).sessions[0]).toMatchObject({ present: 1, total: 4 });
+    await t.teacher.call('POST', `teacher/sessions/${t.session}/mark`, { no: '50000001', present: true });
+    expect((await overview(t)).sessions[0]).toMatchObject({ present: 2, total: 4 });
+    await t.teacher.call('PUT', 'teacher/classes', { classes: [{ id: 'se', students: students.slice(0, 3) }] });
+    expect((await overview(t)).sessions[0]).toMatchObject({ present: 2, total: 3 });
+  });
+
+  it('keeps the time a student scanned', async () => {
+    const t = await ready();
+    t.clock.now += 5000;
+    const scanned = t.clock.now;
+    await t.phone('50000002');
+    t.clock.now += 60_000;
+    await t.teacher.call('POST', `teacher/sessions/${t.session}/mark`, { no: '50000002', present: true });
+    const who = (await t.read()).students.find((x: any) => x.no === '50000002');
+    expect(who).toMatchObject({ present: true, at: scanned, how: 'scan' });
+  });
+
+  it('remembers what is in SAP until the marks change', async () => {
+    const t = await ready();
+    const sap = (done: boolean) => t.teacher.call('POST', `teacher/sessions/${t.session}/sap`, { done });
+    const mark = (present: boolean) => t.teacher.call('POST', `teacher/sessions/${t.session}/mark`, { no: '50000001', present });
+    expect((await sap(true)).status).toBe(409);
+    await t.teacher.call('POST', `teacher/sessions/${t.session}/end`, {});
+    expect((await sap(true)).data.sap).toBe(t.clock.now);
+    expect((await t.teacher.call('GET', 'teacher/state')).data.sessions[0].sap).toBe(t.clock.now);
+    expect((await sap(false)).data.sap).toBeNull();
+    await sap(true);
+    // Asking for what is already so changes nothing.
+    expect((await mark(false)).data.sap).not.toBeNull();
+    expect((await mark(true)).data.sap).toBeNull();
+    await sap(true);
+    expect((await t.teacher.call('POST', `teacher/sessions/${t.session}/reopen`, {})).data.sap).toBeNull();
+  });
+
+  it('shows how often each student came, and whose phone is registered', async () => {
+    const t = await ready();
+    await t.phone('50000001');
+    await t.teacher.call('POST', `teacher/sessions/${t.session}/end`, {});
+    const detail = (await t.teacher.call('GET', 'teacher/classes/se')).data;
+    expect(detail.taken).toBe(1);
+    expect(detail.students.map((x: any) => [x.attended, x.phone])).toEqual([[1, true], [0, false], [0, false], [0, false]]);
+  });
+
+  it('notes classes that were not held, and forgets them with the class', async () => {
+    const t = await ready();
+    const skip = { class: 'se', date: '2026-09-04', start: 540 };
+    expect((await t.teacher.call('POST', 'teacher/skip', { ...skip, date: 'friday' })).status).toBe(400);
+    await t.teacher.call('POST', 'teacher/skip', skip);
+    await t.teacher.call('POST', 'teacher/skip', skip);
+    expect((await overview(t)).skipped).toEqual([skip]);
+    await t.teacher.call('POST', 'teacher/skip', { ...skip, skip: false });
+    expect((await overview(t)).skipped).toEqual([]);
+    await t.teacher.call('POST', 'teacher/skip', skip);
+    await t.teacher.call('DELETE', 'teacher/classes/se');
+    expect(await overview(t)).toEqual({ classes: [], sessions: [], skipped: [] });
+  });
+
+  it('is for the teacher only', async () => {
+    const v = server().visitor();
+    for (const [method, path] of [['GET', 'overview'], ['POST', 'skip'], ['POST', 'sessions/abc/sap'], ['GET', 'classes/se']])
+      expect((await v.call(method, `teacher/${path}`, method === 'POST' ? {} : undefined)).status).toBe(401);
+  });
+});
+
 describe('the closing code', () => {
   it('carries exactly who was present from the page to the app', async () => {
     const t = await ready();

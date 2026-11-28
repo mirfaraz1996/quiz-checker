@@ -60,11 +60,26 @@ export async function fetchNames(session: string) {
   }
 }
 
-export const markSaved = (session: string) =>
-  change((q) => {
+/**
+ * Ticks "In SAP" on the class page. Only a tick, so nothing is said if it fails:
+ * the phone may be offline or the page older. Get results tries again.
+ */
+async function tellPage(session: string) {
+  try {
+    await page()?.inSap(session);
+  } catch {
+    /* see above */
+  }
+}
+
+export async function markSaved(session: string) {
+  await change((q) => {
     const r = q.records.find((x) => x.session === session);
     if (r) r.saved = Date.now();
   });
+  // Not waited for: a slow connection must not hold up the screen.
+  void tellPage(session);
+}
 
 export const removeResult = (session: string) => change((q) => (q.records = q.records.filter((r) => r.session !== session)));
 
@@ -79,7 +94,9 @@ export async function getResults(): Promise<{ added: number; updated: number }> 
   const count = { added: 0, updated: 0 };
   for (const s of sessions.filter((s) => s.ended && s.present > 0)) {
     const old = record(s.id);
-    if (old && old.present.length === s.present && old.saved) continue;
+    // A saved result is looked at again when the page has no tick for it: the
+    // marks may have been changed there, or the tick never arrived.
+    if (old?.saved && old.present.length === s.present && s.sap !== null) continue;
     const code = (await server.session(s.id)).code;
     const result = code ? readClosingCode(code) : null;
     if (!result) continue;
@@ -87,6 +104,7 @@ export async function getResults(): Promise<{ added: number; updated: number }> 
     if (what === 'new') count.added++;
     if (what === 'updated') count.updated++;
     if (what !== 'same') await fetchNames(s.id);
+    else if (old?.saved && s.sap === null) await tellPage(s.id);
   }
   return count;
 }

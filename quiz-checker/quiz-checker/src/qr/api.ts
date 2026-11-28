@@ -14,6 +14,8 @@ export interface ServerSession {
   ended: number | null;
   present: number;
   total: number;
+  /** When this was ticked as entered in SAP. Missing on a class page that has not been updated. */
+  sap?: number | null;
 }
 
 export class ApiError extends Error {
@@ -78,6 +80,7 @@ export const classPage = (server: { url: string; token: string }) => {
   return {
     state: () => call<{ classes: ServerClass[]; sessions: ServerSession[] }>('GET', 'state'),
     session: (id: string) => call<{ code?: string }>('GET', `sessions/${encodeURIComponent(id)}`),
+    inSap: (id: string) => call('POST', `sessions/${encodeURIComponent(id)}/sap`, { done: true }),
     roster: (id: string) => call<{ students: QrStudent[] }>('GET', `classes/${encodeURIComponent(id)}`),
     send: (classes: Array<Partial<ServerClass> & { id: string; students?: QrStudent[] }>, timetable = false) =>
       call('PUT', 'classes', { classes, timetable }),

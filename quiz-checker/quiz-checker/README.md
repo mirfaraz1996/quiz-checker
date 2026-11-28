@@ -190,26 +190,44 @@ Later uploads to GitHub update the class page by themselves.
 - Each class needs a student list, one of these ways:
   - In the app, open the class in SAP attendance, open any date, and tap **Use this list for QR attendance** at the
     bottom. This is the best way: it also remembers which SAP class it is.
-  - On the class page, open the class and paste the list (rows from a spreadsheet work).
+  - On the class page, open **Classes**, then the class, and paste the list under **Setup** (rows from a spreadsheet
+    work).
   - In the app, **Classes and student lists**, use a list from Marking.
 
 ### Every class
 
-1. Open the class page on the classroom computer and sign in. Today's classes are at the top. Press **Start**.
+1. Open the class page on the classroom computer and sign in. **Today** shows the class that is on or coming next. Press
+   **Start attendance**.
 2. Students scan the code with their phone camera and tap **I'm here**. The first time, they type their student or
-   registration number and confirm their name; that phone is then theirs. The screen counts them as they arrive.
-3. **Names** shows who is missing. Press a name to mark or remove someone, for example a student without a phone.
+   registration number and confirm their name; that phone is then theirs. Each name appears on the screen with the time
+   of the scan, newest first.
+3. **Not yet** lists who is missing. Press **Mark present** for someone without a phone, or the cross beside a name
+   (twice) to remove it.
 4. **Stop and show code**.
 5. In the app: **Attendance > QR attendance > Scan closing code**, then **Mark in SAP**. Check the marks and save.
 
 Sign out of the class page on a shared computer.
+
+### The rest of the class page
+
+- **Today** lists the day's classes as upcoming, starting soon, on now, taken (with how many came) or not taken, plus
+  the week, and what is left to finish.
+- A class that did not happen (a holiday, say): press **Not held** and it stops counting as not taken.
+- **Classes** shows each class's attendance. Open one to see how often each student has come, to sort by lowest
+  attendance, or to see past classes.
+- **History** lists all attendance, with filters for **Not in SAP** and **Not taken**. Open an entry to see who was
+  present and when, correct marks, show the closing code again or download a spreadsheet.
+- **In SAP** is ticked by app version 4.1 or later after it saves to SAP (if the phone was offline, **Get results** in
+  the app sends the tick). You can also press **I've entered it in SAP** on the class page. Changing a mark removes the
+  tick.
+- Classes count as not taken only from the day of your first attendance.
 
 ### What it protects against, and what it doesn't
 
 The code changes every 10 seconds and each phone is tied to one student number, so a photo of the code goes stale fast
 and one phone cannot mark two registered students. It cannot know that the person holding the phone is its owner, or
 that a code was not passed on live over a video call. Glance at the count against the room. If a student changes phone,
-or someone registered the wrong number, open the class on the class page and press **Reset phone**.
+or someone registered the wrong number, open the class on the class page and press **Reset phone** beside their name.
 
 ### What is stored where
 
@@ -232,7 +250,8 @@ npm run dev     # screens in a desktop browser (no camera or text recognition th
 - `src/att` drives the SAP page: `driver.js` runs inside it, `portal.ts` does the steps and checks, `session.ts` holds
   what is on screen. `plugins/portal-view` is the Swift code for the second web view.
 - `cloudflare/` is the class page: `src/app.js` holds its rules (tested by `tests/classpage.test.ts`), `public/` its
-  screens. `npm run build:web` rebuilds `public/lib` after changing the timetable reader. `src/core/qr.ts` is shared by
+  screens (`plan.js` decides what is upcoming, taken or not taken; tested by `tests/plan.test.ts`). The Inter font in
+  `public/fonts` is under the SIL Open Font License. `npm run build:web` rebuilds `public/lib` after changing the timetable reader. `src/core/qr.ts` is shared by
   the app and the page; `src/qr` and `src/ui/att/Qr.tsx` are the app's side. Try it locally with
   `cd cloudflare && npm ci && npm run dev` and a `.dev.vars` file holding `TEACHER_PASSCODE=...`.
 - `training/train.py` retrains the letter model on EMNIST Letters (Cohen, Afshar, Tapson, van Schaik, 2017).

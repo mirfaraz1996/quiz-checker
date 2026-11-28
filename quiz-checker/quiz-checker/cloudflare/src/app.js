@@ -30,6 +30,13 @@ const SCHEMA = [
     session TEXT NOT NULL, no TEXT NOT NULL, at INTEGER NOT NULL, how TEXT NOT NULL, PRIMARY KEY (session, no))`,
   `CREATE TABLE IF NOT EXISTS phones (
     device TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL)`,
+  // Counts of closed attendance, so the history does not reread every mark.
+  'CREATE TABLE IF NOT EXISTS tally (session TEXT PRIMARY KEY, present INTEGER NOT NULL, total INTEGER NOT NULL)',
+  // Attendance the teacher has entered in SAP.
+  'CREATE TABLE IF NOT EXISTS sap (session TEXT PRIMARY KEY, at INTEGER NOT NULL)',
+  // Timetabled classes that were not held.
+  `CREATE TABLE IF NOT EXISTS skipped (
+    class TEXT NOT NULL, date TEXT NOT NULL, start INTEGER NOT NULL, PRIMARY KEY (class, date, start))`,
 ];
 
 class Refusal extends Error {
@@ -233,6 +240,7 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
           fromTimetable || old?.timetable ? 1 : 0,
           now(),
         );
+        if (students) query('DELETE FROM tally WHERE session IN (SELECT id FROM sessions WHERE class = ?)', id);
       }
       // A new timetable takes classes that are no longer in it off the week.
       if (fromTimetable && sent.size)
@@ -250,19 +258,65 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
   const sessionRow = (id) => (closeOld(), one('SELECT * FROM sessions WHERE id = ?', id));
   const needSession = (id) => sessionRow(id) ?? refuse(404, 'That attendance is no longer here.');
 
+  const counts = (session, klass) => {
+    const on = new Set((klass?.students ?? []).map((x) => x.no));
+    const marks = query("SELECT no FROM marks WHERE session = ? AND how != 'removed'", session);
+    return { present: marks.filter((m) => on.has(m.no)).length, total: on.size };
+  };
+  const sapAt = (session) => one('SELECT at FROM sap WHERE session = ?', session)?.at ?? null;
+
   const summary = (s) => {
     const k = classRow(s.class);
-    const on = new Set((k?.students ?? []).map((x) => x.no));
-    const marks = query("SELECT no FROM marks WHERE session = ? AND how != 'removed'", s.id);
     return {
       ...s,
       name: k?.name ?? '',
       detail: k?.detail ?? '',
       course: k?.course ?? '',
-      total: on.size,
-      present: marks.filter((m) => on.has(m.no)).length,
+      ...counts(s.id, k),
+      sap: sapAt(s.id),
     };
   };
+
+  const allClasses = () =>
+    query('SELECT id FROM classes ORDER BY name, detail').map(({ id }) => classRow(id));
+  const brief = (k) => ({ id: k.id, name: k.name, detail: k.detail, course: k.course, slots: k.slots, count: k.students.length });
+
+  /** Everything the teacher's pages show: the classes and all attendance kept. */
+  function overview() {
+    closeOld();
+    const classes = allClasses();
+    const byId = new Map(classes.map((k) => [k.id, k]));
+    const sessions = query(
+      `SELECT s.id, s.class, s.date, s.started, s.ended, t.present, t.total, p.at AS sap
+       FROM sessions s LEFT JOIN tally t ON t.session = s.id LEFT JOIN sap p ON p.session = s.id
+       ORDER BY s.started DESC LIMIT 800`,
+    ).map((s) => {
+      if (s.ended && s.present != null) return s;
+      const fresh = counts(s.id, byId.get(s.class));
+      if (s.ended) query('INSERT OR REPLACE INTO tally (session, present, total) VALUES (?, ?, ?)', s.id, fresh.present, fresh.total);
+      return { ...s, ...fresh };
+    });
+    return { classes: classes.map(brief), sessions, skipped: query('SELECT class, date, start FROM skipped') };
+  }
+
+  /** One class, with how often each student has been present. */
+  function classDetail(id) {
+    closeOld();
+    const k = needClass(id);
+    const held = query('SELECT a, b FROM phones').flatMap((p) => [p.a, p.b]).filter(Boolean);
+    const attended = new Map(
+      query(
+        `SELECT m.no AS no, COUNT(*) AS n FROM sessions s JOIN marks m ON m.session = s.id
+         WHERE s.class = ? AND s.ended IS NOT NULL AND m.how != 'removed' GROUP BY m.no`,
+        id,
+      ).map((r) => [r.no, r.n]),
+    );
+    return {
+      ...brief(k),
+      taken: one('SELECT COUNT(*) AS n FROM sessions WHERE class = ? AND ended IS NOT NULL', id).n,
+      students: k.students.map((s) => ({ ...s, phone: sameStudent(s, held), attended: attended.get(s.no) ?? 0 })),
+    };
+  }
 
   async function live(s) {
     const k = needClass(s.class);
@@ -285,6 +339,7 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
       total: students.length,
       present: present.length,
       students,
+      sap: sapAt(s.id),
     };
     if (s.ended) out.code = closingCode({ ...out, present: present.map((x) => x.no) });
     else {
@@ -315,8 +370,14 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
   }
 
   function remove(id) {
-    query('DELETE FROM marks WHERE session = ?', id);
+    for (const table of ['marks', 'tally', 'sap']) query(`DELETE FROM ${table} WHERE session = ?`, id);
     query('DELETE FROM sessions WHERE id = ?', id);
+  }
+
+  /** The marks changed: counts are stale and SAP no longer matches. */
+  function changed(id) {
+    query('DELETE FROM tally WHERE session = ?', id);
+    query('DELETE FROM sap WHERE session = ?', id);
   }
 
   // ---------- students ----------
@@ -492,33 +553,28 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
 
     if (a === 'state' && method === 'GET') {
       closeOld();
-      const classes = query('SELECT id FROM classes ORDER BY name, detail').map(({ id }) => {
-        const k = classRow(id);
-        return { id, name: k.name, detail: k.detail, course: k.course, slots: k.slots, count: k.students.length };
-      });
       const sessions = query('SELECT * FROM sessions ORDER BY started DESC LIMIT 40').map(summary);
-      return reply({ classes, sessions });
+      return reply({ classes: allClasses().map(brief), sessions });
+    }
+    if (a === 'overview' && method === 'GET') return reply(overview());
+    if (a === 'skip' && method === 'POST') {
+      const k = needClass(String(body.class ?? ''));
+      const date = String(body.date ?? '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isInteger(body.start)) refuse(400, 'Which class?');
+      if (body.skip === false) query('DELETE FROM skipped WHERE class = ? AND date = ? AND start = ?', k.id, date, body.start);
+      else query('INSERT OR REPLACE INTO skipped (class, date, start) VALUES (?, ?, ?)', k.id, date, body.start);
+      return reply({ ok: true });
     }
     if (a === 'classes') {
       if (!b && method === 'PUT') {
         saveClasses(body);
         return reply({ ok: true });
       }
-      if (b && method === 'GET') {
-        const k = needClass(b);
-        const held = query('SELECT a, b FROM phones').flatMap((p) => [p.a, p.b]).filter(Boolean);
-        return reply({
-          id: k.id,
-          name: k.name,
-          detail: k.detail,
-          course: k.course,
-          slots: k.slots,
-          students: k.students.map((s) => ({ ...s, phone: sameStudent(s, held) })),
-        });
-      }
+      if (b && method === 'GET') return reply(classDetail(b));
       if (b && method === 'DELETE') {
         transaction(() => {
           for (const { id } of query('SELECT id FROM sessions WHERE class = ?', b)) remove(id);
+          query('DELETE FROM skipped WHERE class = ?', b);
           query('DELETE FROM classes WHERE id = ?', b);
         });
         return reply({ ok: true });
@@ -548,12 +604,22 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
             query('UPDATE sessions SET ended = ? WHERE ended IS NULL', now());
             // Reopened sessions get their six hours again.
             query('UPDATE sessions SET ended = NULL, started = ? WHERE id = ?', now(), b);
+            changed(b);
           });
         } else if (action === 'mark') {
           const k = needClass(s.class);
           const found = k.students.find((x) => x.no === body.no) ?? refuse(404, 'That student is not on the list.');
           const how = body.present === true ? 'teacher' : 'removed';
-          query('INSERT OR REPLACE INTO marks (session, no, at, how) VALUES (?, ?, ?, ?)', b, found.no, now(), how);
+          const before = one('SELECT how FROM marks WHERE session = ? AND no = ?', b, found.no);
+          // Asking for what is already so keeps the time the student scanned.
+          if ((!!before && before.how !== 'removed') !== (how === 'teacher')) {
+            query('INSERT OR REPLACE INTO marks (session, no, at, how) VALUES (?, ?, ?, ?)', b, found.no, now(), how);
+            changed(b);
+          }
+        } else if (action === 'sap') {
+          if (!s.ended) refuse(409, 'Stop the attendance first.');
+          if (body.done === false) query('DELETE FROM sap WHERE session = ?', b);
+          else query('INSERT OR REPLACE INTO sap (session, at) VALUES (?, ?)', b, now());
         } else refuse(404, 'Not found.');
         return reply(await live(needSession(b)));
       }
