@@ -1,7 +1,7 @@
 /** One class: tap the absent students, check, and save to SAP. */
 import { useEffect, useState } from 'preact/hooks';
-import { fillFrom, type Fill } from '../../core/qr';
-import { markSaved, qr, record } from '../../qr/actions';
+import { fillFrom, inSap, numberFor, presentNow, type Fill } from '../../core/qr';
+import { markSaved, qr, record, setMark } from '../../qr/actions';
 import { att, explain, loadClass, reviewOnSap, saveClass } from '../../att/session';
 import type { ClassView, PortalError, Row, SaveHooks, SaveRequest } from '../../att/portal';
 import { haptic } from '../../device';
@@ -119,8 +119,8 @@ function Filled({ fill, locked }: { fill: Fill; locked: boolean }) {
   if (!fill.same)
     return (
       <div class="notice trouble" role="alert">
-        This QR attendance does not look like this class: {fill.present ? `only ${fill.present}` : 'none'} of the students who
-        checked in {fill.present === 1 ? 'is' : 'are'} on SAP’s list. Nothing was filled in. Check the SAP class and date.
+        This QR attendance does not look like this class: {fill.present ? `only ${fill.present}` : 'none'} of the students marked
+        present {fill.present === 1 ? 'is' : 'are'} on SAP’s list. Nothing was filled in. Check the SAP class and date.
       </div>
     );
   return (
@@ -136,7 +136,7 @@ function Filled({ fill, locked }: { fill: Fill; locked: boolean }) {
         </span>
       )}
       {fill.strangers.length > 0 && (
-        <span class="line">Checked in but not in this SAP class: {some(fill.strangers)}.</span>
+        <span class="line">Present but not in this SAP class: {some(fill.strangers)}.</span>
       )}
     </div>
   );
@@ -182,12 +182,27 @@ export function ClassScreen({ date, result }: { date: string; result?: string })
     (r) => (show === 'all' || isAbsent(r)) && (!wanted || `${r.name} ${r.no} ${r.reg}`.toLowerCase().includes(wanted)),
   );
 
+  const sentFor = (scanned: NonNullable<ReturnType<typeof record>>) =>
+    scanned.list ?? qr().classes[scanned.classId]?.students;
+
+  /** Marks changed on this screen go back into the QR result, so that it matches SAP. */
+  const keepResultInStep = async (session: string, filled: Fill) => {
+    const scanned = record(session);
+    if (!scanned) return;
+    const known = [...scanned.present, ...(scanned.absent ?? []), ...Object.keys(scanned.changes ?? {})];
+    for (const r of rows) {
+      if (isAbsent(r) === filled.absent.includes(r.no)) continue;
+      const no = numberFor(r, sentFor(scanned), known);
+      if (no) await setMark(session, no, !isAbsent(r));
+    }
+    await markSaved(session);
+  };
+
   // Fill in the marks from QR attendance, once. The teacher's own changes stay after that.
   useEffect(() => {
     const scanned = result ? record(result) : undefined;
     if (!klass || fill || !scanned) return;
-    const sent = scanned.list ?? qr().classes[scanned.classId]?.students;
-    const found = fillFrom(scanned.present, sent, klass.rows);
+    const found = fillFrom(presentNow(scanned), sentFor(scanned), klass.rows);
     setFill(found);
     if (found.same && !locked)
       setChoices(Object.fromEntries(klass.rows.map((r) => [r.no, found.absent.includes(r.no)])));
@@ -195,7 +210,8 @@ export function ClassScreen({ date, result }: { date: string; result?: string })
 
   // SAP may already hold exactly these marks.
   useEffect(() => {
-    if (result && fill?.same && klass?.completed && !changed.length && !record(result)?.saved) markSaved(result);
+    const scanned = result ? record(result) : undefined;
+    if (scanned && fill?.same && klass?.completed && !changed.length && !inSap(scanned)) markSaved(result!);
   }, [fill, klass, changed.length]);
 
   const toggle = (r: Row) => {
@@ -267,7 +283,7 @@ export function ClassScreen({ date, result }: { date: string; result?: string })
           : undefined,
       });
       setCover(null);
-      if (result && fill?.same) markSaved(result);
+      if (result && fill?.same) void keepResultInStep(result, fill);
       haptic('success');
       showToast('Saved and checked in SAP');
       nav.back();

@@ -1,7 +1,7 @@
 {
   "name": "sheet-scanner",
   "version": "1.0.0",
-  "description": "Apple document camera and on-device text recognition for Quiz Checker",
+  "description": "Apple document camera and on-device text recognition for PocketUni",
   "type": "module",
   "capacitor": { "ios": { "src": "ios" } },
   "peerDependencies": { "@capacitor/core": "^8.0.0" }

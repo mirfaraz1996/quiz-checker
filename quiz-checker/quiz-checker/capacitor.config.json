@@ -1,6 +1,6 @@
 {
   "appId": "com.quizchecker.app",
-  "appName": "Quiz Checker",
+  "appName": "PocketUni",
   "webDir": "dist",
   "ios": {
     "contentInset": "never",

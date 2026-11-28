@@ -1,4 +1,4 @@
-import type { QrResult, QrStudent } from './core/qr';
+import type { QrResult, QrStudent, Marks } from './core/qr';
 import type { Rect } from './core/grid';
 import type { Timetable } from './core/timetable';
 
@@ -80,10 +80,10 @@ export interface Settings {
 }
 
 /** A closing code that has been scanned or fetched. */
-export interface QrRecord extends QrResult {
+export interface QrRecord extends QrResult, Marks {
   added: number;
-  /** When these marks were saved in SAP. */
-  saved?: number;
+  /** Students whose mark the teacher changed on this phone. */
+  mine?: string[];
   /** The class page's student list, for showing names. */
   list?: QrStudent[];
 }

@@ -46,7 +46,7 @@ export function syncReminders(list: Reminder[]): Promise<void> {
 /** One notification a few seconds from now, to prove they arrive. */
 export async function testReminder(sample?: Reminder): Promise<string> {
   if (!isNative) return 'Notifications work in the installed iPhone app.';
-  if ((await permission(true)) !== 'granted') return 'Allow notifications in iPhone Settings, under Quiz Checker.';
+  if ((await permission(true)) !== 'granted') return 'Allow notifications in iPhone Settings, under PocketUni.';
   await LocalNotifications.schedule({
     notifications: [
       {

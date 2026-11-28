@@ -145,8 +145,8 @@ textarea { min-height: 160px; resize: vertical; line-height: 1.55; font-size: 15
 .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh; }
 .side { position: -webkit-sticky; position: sticky; top: 0; display: flex; flex-direction: column; gap: 22px; height: 100vh; padding: 22px 14px 18px; overflow-y: auto; background: var(--card); border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 8px; font-size: 17px; font-weight: 750; letter-spacing: -0.012em; }
-.logo { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 13px; background: var(--accent); color: #fff; box-shadow: 0 8px 16px -8px rgba(var(--accent-rgb), 0.9); }
-.logo.large { width: 62px; height: 62px; border-radius: 21px; background: #fff; color: var(--accent); }
+.logo { display: block; flex: none; width: 38px; height: 38px; border-radius: 11px; box-shadow: 0 8px 16px -8px rgba(var(--accent-rgb), 0.9); }
+.logo.large { width: 72px; height: 72px; border-radius: 19px; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.4), 0 18px 30px -16px rgba(8, 12, 50, 0.7); }
 .side nav, .side-foot { display: grid; gap: 4px; }
 .side-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
 .side-link { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 13px; background: none; color: var(--muted); font-size: 15px; font-weight: 600; text-align: left; transition: background-color 0.15s, color 0.15s; }
@@ -352,6 +352,7 @@ a.who:hover strong { text-decoration: underline; }
 .door.single { grid-template-columns: minmax(0, 1fr); place-items: center; padding: 20px; }
 .welcome { display: flex; flex-direction: column; justify-content: center; gap: 26px; padding: 48px clamp(24px, 6vw, 88px); background-color: var(--accent); background-image: var(--grid); background-size: 32px 32px; color: #fff; }
 .welcome h1 { font-size: clamp(34px, 4.4vw, 54px); }
+.welcome-sub { margin-top: -20px; font-size: 19px; font-weight: 600; opacity: 0.85; }
 .welcome ol { display: grid; gap: 18px; list-style: none; counter-reset: step; }
 .welcome li { position: relative; display: grid; padding-left: 52px; counter-increment: step; }
 .welcome li::before { content: counter(step); position: absolute; left: 0; top: 2px; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 12px; background: rgba(255, 255, 255, 0.18); font-weight: 750; }
@@ -360,7 +361,7 @@ a.who:hover strong { text-decoration: underline; }
 .door-side { display: flex; align-items: center; justify-content: center; padding: 32px 20px; }
 .card { display: grid; gap: 16px; width: 100%; max-width: 420px; padding: 28px; border-radius: 26px; background: var(--card); box-shadow: var(--shadow); }
 .steps { display: grid; gap: 8px; padding-left: 20px; }
-@media (max-width: 820px) { .door { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; } .welcome { gap: 18px; padding: 28px 22px; } .welcome ol { gap: 10px; } .welcome .logo { display: none; } .door-side { align-items: flex-start; } }
+@media (max-width: 820px) { .door { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; } .welcome { gap: 18px; padding: 28px 22px; } .welcome ol { gap: 10px; } .welcome-sub { margin-top: -14px; } .welcome .logo { display: none; } .door-side { align-items: flex-start; } }
 
 /* ---------- the screen in class ---------- */
 
@@ -448,6 +449,7 @@ a.who:hover strong { text-decoration: underline; }
 /* ---------- the student's phone ---------- */
 
 .phone-brand { padding: 18px 20px 0; color: var(--muted); font-size: 14px; font-weight: 700; text-align: center; }
+.phone-brand img { display: inline-block; margin-right: 8px; border-radius: 7px; vertical-align: -7px; }
 .phone { max-width: 440px; margin: 0 auto; padding: 18px 18px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .phone h1 { font-size: 29px; }
 .phone h1 + p { margin-top: 6px; }

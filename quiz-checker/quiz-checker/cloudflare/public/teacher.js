@@ -38,6 +38,9 @@ function themeButton() {
 
 // ---------- moving around ----------
 
+/** The same picture as the app’s icon. */
+const logo = (size = '') => h('img', { class: `logo ${size}`.trim(), src: 'icon.png', alt: '' });
+
 const go = (hash) => {
   if (location.hash === hash || (hash === '#' && !location.hash)) render();
   else location.hash = hash;
@@ -70,7 +73,7 @@ function shell(active, { title, subtitle, back, actions, open }, ...content) {
       h(
         'aside',
         { class: 'side' },
-        link('#', { class: 'brand' }, h('span', { class: 'logo' }, icon('code', 22)), h('span', null, 'Class attendance')),
+        link('#', { class: 'brand' }, logo(), h('span', null, 'PocketUni')),
         h('nav', null, nav.map(item)),
         // Today already shows it on its big card.
         open && active !== 'today'
@@ -88,7 +91,7 @@ function shell(active, { title, subtitle, back, actions, open }, ...content) {
       h(
         'div',
         { class: 'topbar' },
-        link('#', { class: 'brand' }, h('span', { class: 'logo' }, icon('code', 20)), h('span', null, 'Class attendance')),
+        link('#', { class: 'brand' }, logo(), h('span', null, 'PocketUni')),
         themeButton(),
         signOut(),
       ),
@@ -193,8 +196,9 @@ async function signIn() {
       h(
         'section',
         { class: 'welcome' },
-        h('span', { class: 'logo large' }, icon('code', 34)),
-        h('h1', null, 'Class attendance'),
+        logo('large'),
+        h('h1', null, 'PocketUni'),
+        h('p', { class: 'welcome-sub' }, 'Class attendance'),
         h(
           'ol',
           null,
@@ -471,7 +475,7 @@ const welcome = () =>
     h(
       'div',
       { class: 'now-main' },
-      h('div', null, h('h2', null, 'Add your classes'), h('p', { class: 'now-detail' }, 'Upload your timetable PDF and your classes appear on their days. You can also send them from Quiz Checker on your phone.')),
+      h('div', null, h('h2', null, 'Add your classes'), h('p', { class: 'now-detail' }, 'Upload your timetable PDF and your classes appear on their days. You can also send them from PocketUni on your phone.')),
       h('div', { class: 'actions' }, link('#upload', { class: 'btn white big' }, 'Upload timetable'), link('#add', { class: 'btn clear big' }, 'Add one class')),
     ),
   );
@@ -711,7 +715,7 @@ async function classPage(id) {
       : h('div', { class: 'free-day' }, icon('history', 30), h('p', null, 'No attendance taken yet.'));
 
   const setup = () => [
-    h('section', { class: 'panel' }, h('h2', null, k.students.length ? 'Paste a new list' : 'Student list'), h('p', { class: 'muted' }, 'Paste the list here, or send it from Quiz Checker on your phone.'), rosterForm(k, parseRoster, reload)),
+    h('section', { class: 'panel' }, h('h2', null, k.students.length ? 'Paste a new list' : 'Student list'), h('p', { class: 'muted' }, 'Paste the list here, or send it from PocketUni on your phone.'), rosterForm(k, parseRoster, reload)),
     h(
       'section',
       { class: 'panel' },
@@ -911,7 +915,7 @@ async function sessionPage(id) {
           'div',
           null,
           h('h2', null, s.sap ? 'In SAP' : 'Not in SAP yet'),
-          h('p', null, s.sap ? `Marked as entered on ${niceDate(isoDate(new Date(s.sap)))} at ${timeOf(s.sap)}.` : 'Show the closing code and scan it with Quiz Checker, then press Mark in SAP.'),
+          h('p', null, s.sap ? `Marked as entered on ${niceDate(isoDate(new Date(s.sap)))} at ${timeOf(s.sap)}.` : 'Show the closing code and scan it with PocketUni, then press Mark in SAP.'),
         ),
         h(
           'div',

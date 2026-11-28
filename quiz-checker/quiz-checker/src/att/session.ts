@@ -416,7 +416,7 @@ export async function report(error?: PortalError): Promise<string> {
   // Those from opening a class are kept, without their numbers.
   const said = error?.trouble !== 'sap' ? error?.message : error.saved === 'no' ? error.message.replace(/\d+/g, '#') : '';
   return [
-    'Quiz Checker attendance report',
+    'PocketUni attendance report',
     navigator.userAgent,
     error ? `Problem: ${error.trouble}, saved ${error.saved}. ${said}` : '',
     s

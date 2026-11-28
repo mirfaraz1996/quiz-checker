@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { attendanceAvailable } from '../../att/native';
 import { att, connect, explain, keepClass, loadMonth, openCourse, signOut } from '../../att/session';
 import type { PortalError } from '../../att/portal';
+import { inSap } from '../../core/qr';
 import { haptic } from '../../device';
 import { db, setSetting, settings } from '../../store';
 import { Icon } from '../icons';
@@ -17,7 +18,7 @@ import { LinkRow } from './Qr';
 /** The way into QR attendance, which works whether or not SAP is signed in. */
 function QrEntry() {
   const nav = useNav();
-  const waiting = db.qr?.records.filter((r) => !r.saved).length ?? 0;
+  const waiting = db.qr?.records.filter((r) => !inSap(r)).length ?? 0;
   return (
     <div class="group">
       <LinkRow

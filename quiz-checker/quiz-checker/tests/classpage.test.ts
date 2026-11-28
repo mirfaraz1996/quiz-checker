@@ -332,7 +332,55 @@ describe('the closing code', () => {
       course: 'SE|Class C',
       total: 4,
       present: ['50000001', '50000003'],
+      absent: ['50000002', '50000004'],
     });
+  });
+
+  it('says who was absent when marks are changed after closing', async () => {
+    const t = await ready();
+    await t.teacher.call('POST', `teacher/sessions/${t.session}/end`, {});
+    const after = (await t.teacher.call('POST', `teacher/sessions/${t.session}/mark`, { no: '50000004', present: true })).data;
+    expect(readClosingCode(after.code)).toMatchObject({ present: ['50000004'], absent: ['50000001', '50000002', '50000003'] });
+  });
+
+  const numbers = (from: number, n: number) => Array.from({ length: n }, (_, i) => String(from + i));
+  const split = (all: string[]) => ({ present: all.filter((_, i) => i % 3), absent: all.filter((_, i) => !(i % 3)) });
+
+  it.each([
+    [numbers(52000000, 60)],
+    [['023-23-0009', '023-23-0010', '023-23-0111', '023-24-0001']],
+    [['20CS001', '20CS002', '20EE001', '7']],
+    [['5', '50', '500']],
+  ])('carries both lists for %j', (all) => {
+    const { present, absent } = split(all);
+    const back = readClosingCode(closingCode({ ...result(present), absent, total: all.length }))!;
+    expect(back.present).toEqual(present.slice().sort());
+    expect(back.absent).toEqual(absent.slice().sort());
+  });
+
+  it('carries the absent students when nobody came, or everybody did', () => {
+    const all = numbers(52000000, 5);
+    const nobody = readClosingCode(closingCode({ ...result([]), absent: all, total: 5 }))!;
+    expect([nobody.present, nobody.absent]).toEqual([[], all]);
+    const everybody = readClosingCode(closingCode({ ...result(all), absent: [], total: 5 }))!;
+    expect([everybody.present, everybody.absent]).toEqual([all, []]);
+  });
+
+  it('leaves the absent students out of a code that would be too dense', () => {
+    const all = Array.from({ length: 600 }, (_, i) => String(52000000 + i * 7919));
+    const { present, absent } = split(all);
+    const code = closingCode({ ...result(present.slice(0, 80)), absent: all.slice(80), total: 600 });
+    const back = readClosingCode(code)!;
+    expect(back.present).toHaveLength(80);
+    expect(back.absent).toBeUndefined();
+    expect(code.length).toBeLessThan(900);
+    expect(absent.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a code whose absent list does not add up', () => {
+    const all = numbers(52000000, 6);
+    const code = closingCode({ ...result(all.slice(0, 3)), absent: all.slice(3), total: 6 });
+    expect(readClosingCode(code.replace('"o":6', '"o":9'))).toBeNull();
   });
 
   const result = (present: string[]) => ({ id: 'abc', date: '2026-09-07', started: 1, class: 'se', name: 'Ünïcode “class”', course: '', total: 200, present });
@@ -356,6 +404,9 @@ describe('the closing code', () => {
 
   it('is short for a normal class', () => {
     expect(closingCode(result(Array.from({ length: 60 }, (_, i) => String(52000000 + i)))).length).toBeLessThan(280);
+    const all = Array.from({ length: 60 }, (_, i) => String(52000000 + i));
+    const full = closingCode({ ...result(all.slice(0, 40)), absent: all.slice(40), total: 60 });
+    expect(full.length).toBeLessThan(320);
   });
 
   it('is not confused by other codes', () => {

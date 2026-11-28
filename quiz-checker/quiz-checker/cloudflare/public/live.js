@@ -212,7 +212,7 @@ export async function livePage(app, id) {
             'section',
             { class: open ? 'codecard live' : 'codecard' },
             h('div', { class: 'codetile' }, parts.code),
-            h('p', { class: 'how' }, open ? 'Scan with your phone’s camera, then tap “I’m\u00a0here”' : 'Teacher: in Quiz Checker, open Attendance, then QR attendance, and tap Scan closing code'),
+            h('p', { class: 'how' }, open ? 'Scan with your phone’s camera, then tap “I’m\u00a0here”' : 'Teacher: in PocketUni, open Attendance, then QR attendance, and tap Scan closing code'),
           ),
           h(
             'section',

@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Quiz Checker</string>
+	<string>PocketUni</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -65,8 +65,8 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Quiz Checker uses the camera to scan quiz sheets and attendance codes. The pictures stay on this phone.</string>
+	<string>PocketUni uses the camera to scan quiz sheets and attendance codes. The pictures stay on this phone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Quiz Checker reads the quiz photos you choose. The pictures stay on this phone.</string>
+	<string>PocketUni reads the quiz photos you choose. The pictures stay on this phone.</string>
 </dict>
 </plist>

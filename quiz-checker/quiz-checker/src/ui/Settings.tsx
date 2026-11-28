@@ -1,19 +1,24 @@
-import { signOut } from '../att/session';
+import { attendanceAvailable } from '../att/native';
+import { att, signOut } from '../att/session';
 import { haptic } from '../device';
 import { shareFile } from '../share';
 import { backupText, db, eraseAll, isDatabase, mergeBackup, setSetting, settings } from '../store';
+import { me, setMe } from '../tt/actions';
 import type { Settings } from '../types';
 import { Icon, type IconName } from './icons';
+import { useNav } from './nav';
 import { openTour } from './Onboarding';
 import { confirmSheet, openSheet, showToast } from './overlay';
 import { Screen, Segmented, Stepper, Toggle } from './parts';
 import { plural } from './queries';
 import { clearSample, loadSample } from './sampleActions';
 import { ACCENTS, COLORS, today } from './theme';
+import { label as whoLabel, openPicker } from './tt/shared';
+import { RemindPanel } from './tt/Today';
 
 export async function backup() {
   try {
-    showToast(await shareFile(`Quiz Checker backup ${today()}.json`, backupText(), 'application/json'));
+    showToast(await shareFile(`PocketUni backup ${today()}.json`, backupText(), 'application/json'));
   } catch (e) {
     showToast(`Could not back up: ${(e as Error).message}`);
   }
@@ -34,7 +39,7 @@ export async function restore(file: File) {
     haptic('success');
     showToast('Backup restored');
   } catch {
-    showToast('That file is not a Quiz Checker backup.');
+    showToast('That file is not a PocketUni backup.');
   }
 }
 
@@ -83,8 +88,20 @@ export function Appearance() {
   );
 }
 
+const host = (address: string) => {
+  try {
+    return new URL(address).hostname;
+  } catch {
+    return address;
+  }
+};
+
 export function SettingsScreen() {
+  const nav = useNav();
   const s = settings();
+  const t = db.timetable;
+  const who = me(t);
+  const server = db.qr?.server;
   const set = (change: Partial<Settings>) => setSetting(change);
   const sample = db.sections.some((x) => x.sample);
 
@@ -106,8 +123,16 @@ export function SettingsScreen() {
     </div>
   );
 
+  const changeAddress = async () => {
+    const ok = await confirmSheet('Change the attendance page?', 'You are signed out of the university and asked for the new address.', 'Change it');
+    if (!ok) return;
+    await signOut();
+    await setSetting({ portalUrl: '' });
+    nav.tab('attendance');
+  };
+
   return (
-    <Screen root title="Settings">
+    <Screen title="Settings">
       <h2 class="heading">Appearance</h2>
       <Appearance />
 
@@ -133,9 +158,48 @@ export function SettingsScreen() {
         </div>
       </div>
 
+      <h2 class="heading">Timetable</h2>
+      {t && t.lessons.length > 0 ? (
+        <>
+          <div class="group">
+            {row('user', who ? whoLabel(who) : 'Choose your name or class', who ? 'Whose timetable Today and My week show' : '', () =>
+              openPicker('Show timetable for', ['teacher', 'class'], setMe, { selected: who }),
+            )}
+          </div>
+          <RemindPanel t={t} />
+        </>
+      ) : (
+        <div class="group">{row('calendar', 'Add your timetable', 'Import the PDF in Timetable', () => nav.tab('today'))}</div>
+      )}
+
+      <h2 class="heading">Attendance</h2>
+      <div class="group">
+        {row('share', 'Class page for QR attendance', server ? host(server.url) : 'Not connected', () => nav.open({ name: 'qr', from: 'Settings' }))}
+        {attendanceAvailable &&
+          (s.portalUrl
+            ? row('file', 'University attendance page', host(s.portalUrl), changeAddress)
+            : row('file', 'University attendance page', 'Not added yet', () => nav.tab('attendance')))}
+        {attendanceAvailable && (
+          <div class="row static">
+            <span class="row-main">
+              <span>Check on SAP before saving</span>
+              <small>Shows SAP’s page for a last look</small>
+            </span>
+            <Toggle label="Check on SAP before saving" checked={s.checkOnSap} onChange={(checkOnSap) => set({ checkOnSap })} />
+          </div>
+        )}
+        {attendanceAvailable && att.connected &&
+          row('user', 'Sign out of the university', '', async () => {
+            if (await confirmSheet('Sign out?', 'You will sign in again the next time you open attendance.', 'Sign out')) {
+              await signOut();
+              showToast('Signed out');
+            }
+          })}
+      </div>
+
       <h2 class="heading">Your data</h2>
       <div class="group">
-        {row('save', 'Back up', 'Save marks to Files or send them to yourself', backup)}
+        {row('save', 'Back up', 'Marks, timetable and QR results, saved to Files or sent', backup)}
         <label class="row">
           <Icon name="restore" />
           <span class="row-main">
@@ -177,7 +241,7 @@ export function SettingsScreen() {
         {row('camera', 'Scanning tips', '', tips)}
         {row('help', 'Show the introduction', '', openTour)}
       </div>
-      <p class="hint center">Quiz Checker 4.1. Your marks and timetable stay on this phone unless you send them to your class page.</p>
+      <p class="hint center">PocketUni 4.2. Your data stays on this phone unless you send it to your class page or save it in SAP.</p>
     </Screen>
   );
 }

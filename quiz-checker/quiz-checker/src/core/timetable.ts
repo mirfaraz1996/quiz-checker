@@ -497,7 +497,7 @@ export function calendar(t: Timetable, who: Who, from: Date, weeks: number): str
   const two = (n: number) => String(n).padStart(2, '0');
   const stamp = (d: Date, minutes: number) =>
     `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}T${two(Math.floor(minutes / 60))}${two(minutes % 60)}00`;
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Quiz Checker//Timetable//EN', 'CALSCALE:GREGORIAN'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PocketUni//Timetable//EN', 'CALSCALE:GREGORIAN'];
   const now = from.toISOString().replace(/[-:]|\.\d+/g, '');
   for (const s of sessionsFor(t, who)) {
     const first = new Date(from.getFullYear(), from.getMonth(), from.getDate());

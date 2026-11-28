@@ -103,35 +103,53 @@ function same(a, b) {
   return wrong === 0;
 }
 
+/** Past this many characters the code gets hard to scan, so it only says who was present. */
+const FULL_CODE = 900;
+
 /**
- * The text of the closing QR code. A smaller code is easier to scan, so the
+ * The text of the closing QR code: who was present (`present`) and, when there
+ * is room, who was not (`absent`). A smaller code is easier to scan, so the
  * beginning the numbers share is written once and, when what is left is all
  * digits, only the step from each number to the next.
  */
 export function closingCode(r) {
-  const sorted = r.present.slice().sort();
-  let prefix = sorted.length > 1 ? sorted[0] : '';
-  while (!sorted.every((no) => no.startsWith(prefix))) prefix = prefix.slice(0, -1);
-  let rest = sorted.map((no) => no.slice(prefix.length));
-  let width = rest[0]?.length ?? 0;
+  const present = r.present.slice().sort();
+  const absent = r.absent?.slice().sort() ?? [];
+  const all = present.concat(absent);
+  let prefix = all.length > 1 ? all[0] : '';
+  while (!all.every((no) => no.startsWith(prefix))) prefix = prefix.slice(0, -1);
+  const width = all[0]?.length - prefix.length || 0;
   // Up to 15 digits stay exact as a number.
-  if (!(width > 0 && width <= 15 && rest.every((x) => x.length === width && /^\d+$/.test(x)))) width = 0;
-  if (width) rest = rest.map((x, i) => (Number(x) - (i ? Number(rest[i - 1]) : 0)).toString(36));
-  const json = JSON.stringify({
-    s: r.id,
-    d: r.date,
-    t: r.started,
-    c: r.class,
-    n: r.name,
-    k: r.course,
-    o: r.total,
-    p: prefix,
-    w: width,
-    a: rest.join(width ? '.' : ','),
-    x: sorted.length,
-  });
-  // Plain characters only, so every QR reader gets the same text back.
-  return 'QCA1:' + json.replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  const digits =
+    width > 0 && width <= 15 && all.every((no) => no.length === prefix.length + width && /^\d+$/.test(no.slice(prefix.length)));
+  const pack = (list) => {
+    let rest = list.map((no) => no.slice(prefix.length));
+    if (digits) rest = rest.map((x, i) => (Number(x) - (i ? Number(rest[i - 1]) : 0)).toString(36));
+    return rest.join(digits ? '.' : ',');
+  };
+  const write = (missing) => {
+    const json = JSON.stringify({
+      s: r.id,
+      d: r.date,
+      t: r.started,
+      c: r.class,
+      n: r.name,
+      k: r.course,
+      o: r.total,
+      p: prefix,
+      w: digits ? width : 0,
+      a: pack(present),
+      x: present.length,
+      ...(missing === undefined ? {} : { m: missing }),
+    });
+    // Plain characters only, so every QR reader gets the same text back.
+    return 'QCA1:' + json.replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  };
+  if (r.absent && present.length + absent.length === r.total) {
+    const full = write(pack(absent));
+    if (full.length <= FULL_CODE) return full;
+  }
+  return write();
 }
 
 /**
@@ -341,7 +359,8 @@ export function createApp({ query, passcode, now = Date.now, transaction = (run)
       students,
       sap: sapAt(s.id),
     };
-    if (s.ended) out.code = closingCode({ ...out, present: present.map((x) => x.no) });
+    const numbers = (here) => students.filter((x) => x.present === here).map((x) => x.no);
+    if (s.ended) out.code = closingCode({ ...out, present: numbers(true), absent: numbers(false) });
     else {
       const t = now();
       const window = Math.floor(t / ROTATE);

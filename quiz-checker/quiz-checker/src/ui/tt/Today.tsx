@@ -172,7 +172,7 @@ export function RemindPanel({ t }: { t: Timetable }) {
           onChange={(v) => setRemind({ lead: Number(v) })}
         />
       )}
-      {blocked && <p class="error">iPhone is blocking them. Allow notifications in Settings, under Quiz Checker.</p>}
+      {blocked && <p class="error">iPhone is blocking them. Allow notifications in Settings, under PocketUni.</p>}
     </div>
   );
 }

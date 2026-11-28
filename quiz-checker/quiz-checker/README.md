@@ -1,4 +1,6 @@
-# Quiz Checker (iPhone)
+# PocketUni (iPhone)
+
+A teaching day in one app. (Earlier versions were called Quiz Checker; the project keeps that name on GitHub.)
 
 Scan a filled answer key, scan the stack of student sheets, and get marks by section and quiz.
 Import a teachers' timetable PDF to see your classes, a countdown to the next one, and who is free.
@@ -44,8 +46,8 @@ for a fix.
 Upload the changed files into the same folders on GitHub, wait for the build, and install the new `.ipa` with the same
 Apple ID **over** the old app. Your classes, marks and timetable stay.
 
-Upload whole folders so that new ones arrive too. To check which version is installed, open **Marking > Settings** and
-look at the bottom of the screen.
+Upload whole folders so that new ones arrive too. To check which version is installed, tap the gear at the top left of
+any first screen and look at the bottom of **Settings**.
 
 ## Part 3. Install on your iPhone
 
@@ -59,7 +61,7 @@ Using Sideloadly (sideloadly.io) on Windows or Mac:
 4. On the iPhone: **Settings > Privacy & Security > Developer Mode**, turn it on and restart. (The switch appears only
    after a sideload has been attempted.)
 5. **Settings > General > VPN & Device Management**, tap your Apple ID and **Trust** it.
-6. Open Quiz Checker.
+6. Open PocketUni.
 
 ### The 7 day limit
 
@@ -70,7 +72,8 @@ With a free Apple ID the app stops opening after 7 days until it is signed again
 - use SideStore (docs.sidestore.io), which refreshes on the phone itself after a one-time setup with a computer.
 
 **Install over the existing app. Never delete it first**: deleting it deletes your marks. Use
-**Settings > Back up** regularly. A free Apple ID also allows only 3 sideloaded apps at once.
+**Settings > Back up** regularly. **Settings** is the gear at the top left of every first screen in Marking, Timetable
+and Attendance. A free Apple ID also allows only 3 sideloaded apps at once.
 
 ## Part 4. Mark a quiz
 
@@ -85,8 +88,8 @@ With a free Apple ID the app stops opening after 7 days until it is signed again
 6. Quiz **... > Export marks** gives a spreadsheet file (CSV) that opens in Excel, Numbers or Google Sheets. A class's
    **Gradebook** tab exports all its quizzes at once.
 
-Swipe a row left to delete it. Swipe from the left edge to go back. **Settings > Add sample data** fills the app with
-made-up classes to explore, and removes them again.
+The **Quizzes** tab lists every quiz, newest first. Swipe a row left to delete it. Swipe from the left edge to go back.
+**Settings > Add sample data** fills the app with made-up classes to explore, and removes them again.
 
 ### Getting accurate reading
 
@@ -204,7 +207,18 @@ Later uploads to GitHub update the class page by themselves.
 3. **Not yet** lists who is missing. Press **Mark present** for someone without a phone, or the cross beside a name
    (twice) to remove it.
 4. **Stop and show code**.
-5. In the app: **Attendance > QR attendance > Scan closing code**, then **Mark in SAP**. Check the marks and save.
+5. In the app: **Attendance > QR attendance > Scan closing code**. The result lists who did not check in first, then who
+   did. Tap a student to switch between **Present** and **Absent**.
+6. Tap **Mark in SAP** at the bottom. Check the marks on the next screen and save.
+
+Marks you change on the phone, here or on the SAP screen before saving, are kept when you scan the code again. If the phone is connected to the class page, they
+are sent there too (straight away, or with **Get results** if you were offline). A result you change after saving to SAP
+shows **Not in SAP** until you save it again.
+
+The closing code names the absent students as well as the present ones, so the app can list them without a connection. It
+needs this version of the class page. Names come from the class list: connect the app to the class page, or send the list
+from the phone. For a very large class the code only carries who was present, and the phone needs the list to show who
+was not.
 
 Sign out of the class page on a shared computer.
 

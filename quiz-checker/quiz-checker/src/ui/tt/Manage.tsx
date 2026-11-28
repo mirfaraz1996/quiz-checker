@@ -9,7 +9,6 @@ import { useNav } from '../nav';
 import { confirmSheet, openSheet, showToast } from '../overlay';
 import { Empty, Screen } from '../parts';
 import { plural } from '../queries';
-import { Appearance, backup, restore } from '../Settings';
 import { niceDate } from '../theme';
 import { ImportButton } from './importFlow';
 import { openLessonForm } from './LessonForm';
@@ -122,28 +121,6 @@ export function Manage() {
           )}
       </div>
 
-      <h2 class="heading">App</h2>
-      <div class="group">
-        {row('sun', 'Appearance', 'Light or dark, accent colour, vibration', () => openSheet('Appearance', () => <Appearance />))}
-        {row('save', 'Back up', 'Timetable, marks and settings', backup)}
-        <label class="row">
-          <Icon name="restore" />
-          <span class="row-main">
-            <span>Restore a backup</span>
-          </span>
-          <Icon name="next" size={16} />
-          <input
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => {
-              const input = e.currentTarget;
-              if (input.files?.[0]) restore(input.files[0]);
-              input.value = '';
-            }}
-          />
-        </label>
-      </div>
-      <p class="hint center">Everything stays on this phone.</p>
     </Screen>
   );
 }

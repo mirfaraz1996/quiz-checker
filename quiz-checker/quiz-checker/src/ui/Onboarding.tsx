@@ -1,4 +1,4 @@
-/** Three screens shown on first launch. */
+/** Three screens shown on first launch, one for each part of the app. */
 import { useRef, useState } from 'preact/hooks';
 import { haptic } from '../device';
 import { setSetting } from '../store';
@@ -8,8 +8,8 @@ import { loadSample } from './sampleActions';
 
 const SLIDES = [
   {
-    title: 'Scan the whole stack',
-    text: 'Point the camera at each answer sheet. The pages are found and straightened for you.',
+    title: 'Mark quizzes from photos',
+    text: 'Scan the answer sheets, set the key once, and check only what was unclear.',
     art: (
       <div class="art art-scan">
         <div class="art-paper"><i /><i /><i /><b /><b /><b /><b /><b /><b /><b /><b /></div>
@@ -18,22 +18,31 @@ const SLIDES = [
     ),
   },
   {
-    title: 'Names and answers, read',
-    text: 'Set the key once. Each box is read and marked, and anything unclear is flagged for you.',
+    title: 'Know where to be',
+    text: 'Import the timetable PDF for your classes, rooms, reminders and who is free.',
     art: (
-      <div class="art art-read">
-        {['B', 'D', 'A', 'C', 'B', 'A'].map((l, i) => (
-          <b key={i} class={i === 3 ? 'unsure' : i === 4 ? 'wrong' : 'right'} style={{ animationDelay: `${i * 120}ms` }}>{l}</b>
+      <div class="art art-day">
+        {['#4b5bf0', '#12b76a', '#f2a20c'].map((colour, i) => (
+          <div key={colour} style={{ borderColor: colour, animationDelay: `${i * 130}ms` }}>
+            <i />
+            <i />
+          </div>
         ))}
       </div>
     ),
   },
   {
-    title: 'See how the class did',
-    text: 'Averages, hard questions and a gradebook you can send to a spreadsheet.',
+    title: 'Take attendance by QR',
+    text: 'Students scan the class screen. You see who is absent, correct any mark, then save it in SAP.',
     art: (
-      <div class="art art-chart">
-        {[38, 62, 50, 78, 92].map((h, i) => <i key={i} style={{ height: `${h}%`, animationDelay: `${i * 90}ms` }} />)}
+      <div class="art art-roll">
+        {[true, false, true, true].map((here, i) => (
+          <div key={i} class={here ? '' : 'off'} style={{ animationDelay: `${i * 110}ms` }}>
+            <i />
+            <b />
+            <em>{here ? 'Present' : 'Absent'}</em>
+          </div>
+        ))}
       </div>
     ),
   },

@@ -123,6 +123,8 @@ export interface QrResult {
   course: string;
   total: number;
   present: string[];
+  /** Who did not check in. Missing from the codes of an older class page, and from very long ones. */
+  absent?: string[];
 }
 
 /** Reads the code the class page shows when attendance closes. Null if it is something else. */
@@ -132,19 +134,85 @@ export function readClosingCode(text: string): QrResult | null {
     const v = JSON.parse(text.slice(5));
     const strings = [v.s, v.d, v.c, v.n, v.k, v.p, v.a].every((x) => typeof x === 'string');
     if (!strings || !/^\d{4}-\d{2}-\d{2}$/.test(v.d) || ![v.t, v.o, v.w, v.x].every(Number.isFinite)) return null;
-    let rest: string[] = v.x ? v.a.split(v.w ? '.' : ',') : [];
-    if (v.w) {
-      // Each entry is the step from the number before it, in base 36.
-      let n = 0;
-      rest = rest.map((step) => String((n += parseInt(step, 36))).padStart(v.w, '0'));
-      if (rest.some((x) => x.length !== v.w || !/^\d+$/.test(x))) return null;
+    const numbers = (packed: string, count: number): string[] | null => {
+      let rest: string[] = count ? packed.split(v.w ? '.' : ',') : [];
+      if (v.w) {
+        // Each entry is the step from the number before it, in base 36.
+        let n = 0;
+        rest = rest.map((step) => String((n += parseInt(step, 36))).padStart(v.w, '0'));
+        if (rest.some((x) => x.length !== v.w || !/^\d+$/.test(x))) return null;
+      }
+      return rest.length === count ? rest.map((x) => v.p + x) : null;
+    };
+    const present = numbers(v.a, v.x);
+    if (!present) return null;
+    const result: QrResult = { session: v.s, date: v.d, started: v.t, classId: v.c, name: v.n, course: v.k, total: v.o, present };
+    if (typeof v.m === 'string') {
+      const absent = numbers(v.m, v.o - v.x);
+      if (!absent) return null;
+      result.absent = absent;
     }
-    const present = rest.map((x) => v.p + x);
-    if (present.length !== v.x) return null;
-    return { session: v.s, date: v.d, started: v.t, classId: v.c, name: v.n, course: v.k, total: v.o, present };
+    return result;
   } catch {
     return null;
   }
+}
+
+// ---------- the teacher's own changes ----------
+
+export interface Marks {
+  /** Present according to the class page, as far as this phone has heard. */
+  present: string[];
+  /** Marks the teacher changed on this phone that the class page does not have yet. */
+  changes?: Record<string, boolean>;
+  /** When the marks were saved in SAP, and which students were present then. */
+  saved?: number;
+  savedAs?: string;
+}
+
+/** Who counts as present, the teacher's changes included. */
+export function presentNow(r: Marks): string[] {
+  if (!r.changes) return r.present;
+  const here = new Set(r.present);
+  for (const no of Object.keys(r.changes)) {
+    if (r.changes[no]) here.add(no);
+    else here.delete(no);
+  }
+  return [...here];
+}
+
+export const signature = (present: string[]) => present.slice().sort().join(',');
+
+/** Saved in SAP, and not changed since. */
+export const inSap = (r: Marks) =>
+  !!r.saved && (r.savedAs === undefined || r.savedAs === signature(presentNow(r)));
+
+export interface Person {
+  no: string;
+  name: string;
+  here: boolean;
+}
+
+/**
+ * Everyone in one attendance: who was there and who was not.
+ * @param lists student lists that might know these numbers, best first
+ * @returns `whole` is false when it is not known who the absent students are
+ */
+export function peopleIn(r: Marks & { total: number; absent?: string[] }, ...lists: (QrStudent[] | undefined)[]) {
+  const known = lists.filter((l): l is QrStudent[] => !!l?.length);
+  const names = new Map<string, string>();
+  // The first list to know a number names it.
+  for (const list of known) for (const s of list) if (!names.has(s.no)) names.set(s.no, s.name);
+
+  // The code says who was on the list that day. Without that, the newest list has to do.
+  const listed = r.absent ? [...r.present, ...r.absent] : (known[0]?.map((s) => s.no) ?? []);
+  const wanted = new Set([...listed, ...r.present, ...Object.keys(r.changes ?? {})]);
+  const order = new Map((known[0] ?? []).map((s, i) => [s.no, i]));
+  const here = new Set(presentNow(r));
+  const people: Person[] = [...wanted]
+    .sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9) || a.localeCompare(b, undefined, { numeric: true }))
+    .map((no) => ({ no, name: names.get(no) ?? no, here: here.has(no) }));
+  return { people, whole: !!r.absent || !!known.length };
 }
 
 // ---------- filling SAP's list ----------
@@ -162,31 +230,43 @@ export interface Fill {
   same: boolean;
 }
 
+/** Every number a student is known by. */
+const keysOf = (s: { no: string; reg: string }) => [plainId(s.no), plainId(s.reg)].filter(Boolean);
+
+/**
+ * The number an attendance uses for one of SAP's students, if it has them.
+ * @param known the numbers in that attendance
+ */
+export function numberFor(row: QrStudent, sent: QrStudent[] | undefined, known: string[]): string | undefined {
+  const keys = keysOf(row);
+  const listed = sent?.find((s) => keysOf(s).some((k) => keys.includes(k)));
+  return listed?.no ?? known.find((no) => keys.includes(plainId(no)));
+}
+
 /**
  * Matches who checked in against SAP's list, by student or registration number.
  * @param sent the list the class page had, if this phone knows it
  */
 export function fillFrom(present: string[], sent: QrStudent[] | undefined, rows: QrStudent[]): Fill {
-  const keys = (s: { no: string; reg: string }) => [plainId(s.no), plainId(s.reg)].filter(Boolean);
   // Every number a student who checked in is known by, pointing at what the code said.
   const here = new Map<string, string>();
   for (const no of present) {
     const known = sent?.find((s) => s.no === no);
-    for (const k of known ? keys(known) : [plainId(no)]) here.set(k, no);
+    for (const k of known ? keysOf(known) : [plainId(no)]) here.set(k, no);
   }
   const matched = new Set<string>();
   const absent: string[] = [];
   for (const r of rows) {
-    const hit = keys(r).find((k) => here.has(k));
+    const hit = keysOf(r).find((k) => here.has(k));
     if (hit === undefined) absent.push(r.no);
     else matched.add(here.get(hit)!);
   }
-  const listed = new Set(sent?.flatMap(keys) ?? []);
+  const listed = new Set(sent?.flatMap(keysOf) ?? []);
   return {
     absent,
     present: rows.length - absent.length,
     strangers: present.filter((no) => !matched.has(no)),
-    unlisted: sent?.length ? rows.filter((r) => !keys(r).some((k) => listed.has(k))) : [],
+    unlisted: sent?.length ? rows.filter((r) => !keysOf(r).some((k) => listed.has(k))) : [],
     same: rows.length > 0 && matched.size * 2 >= present.length,
   };
 }

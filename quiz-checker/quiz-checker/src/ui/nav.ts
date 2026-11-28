@@ -3,11 +3,11 @@ import { useContext } from 'preact/hooks';
 import type { Who } from '../core/timetable';
 
 export type Module = 'marking' | 'timetable' | 'attendance';
-export type Tab = 'home' | 'classes' | 'reports' | 'settings' | 'today' | 'week' | 'find' | 'browse' | 'manage' | 'attendance';
+export type Tab = 'home' | 'classes' | 'quizzes' | 'reports' | 'today' | 'week' | 'find' | 'browse' | 'manage' | 'attendance';
 
 export const moduleOf = (tab: Tab): Module =>
   tab === 'attendance' ? 'attendance'
-  : tab === 'home' || tab === 'classes' || tab === 'reports' || tab === 'settings' ? 'marking'
+  : tab === 'home' || tab === 'classes' || tab === 'quizzes' || tab === 'reports' ? 'marking'
   : 'timetable';
 
 /** The screen each part of the app starts on. */
@@ -15,6 +15,8 @@ export const FIRST_TAB: Record<Module, Tab> = { marking: 'home', timetable: 'tod
 
 export type Route =
   | { name: Tab }
+  /** The whole app's settings, opened over whichever screen asked. */
+  | { name: 'settings' }
   | { name: 'section'; id: string }
   | { name: 'quiz'; id: string }
   | { name: 'key'; id: string }
@@ -24,7 +26,7 @@ export type Route =
   | { name: 'meet'; whos: Who[] }
   | { name: 'clashes' }
   | { name: 'class'; date: string; result?: string }
-  | { name: 'qr' }
+  | { name: 'qr'; from?: string }
   | { name: 'qrresult'; id: string }
   | { name: 'qrclasses' };
 

@@ -1,9 +1,9 @@
 /** QR attendance: scan the closing code, keep the results, and look after the class page. */
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { attendanceAvailable } from '../../att/native';
 import { att, chooseClass, connect, explain, keepClass, openCourse } from '../../att/session';
 import type { PortalError } from '../../att/portal';
-import { courseName, readClosingCode } from '../../core/qr';
+import { courseName, inSap, peopleIn, presentNow, readClosingCode, type Person } from '../../core/qr';
 import { haptic } from '../../device';
 import { link, pageAddress, type ServerClass } from '../../qr/api';
 import {
@@ -17,7 +17,9 @@ import {
   record,
   removeResult,
   sendTimetable,
+  setMark,
   setServer,
+  syncResult,
   keepList,
 } from '../../qr/actions';
 import { loadReader, openCamera, readPhoto, readPicture } from '../../qr/scan';
@@ -28,7 +30,7 @@ import type { QrRecord } from '../../types';
 import { Icon, type IconName } from '../icons';
 import { useNav } from '../nav';
 import { actions, confirmSheet, openSheet, setCover, showToast } from '../overlay';
-import { Avatar, Empty, Field, Screen } from '../parts';
+import { Avatar, Empty, Field, Screen, Search, Segmented } from '../parts';
 import { plural } from '../queries';
 import { dayName, longDay } from './common';
 
@@ -156,9 +158,9 @@ function Scanner({ done }: { done: (code: string | null) => void }) {
 
 // ---------- the first screen ----------
 
-const savedTag = (r: QrRecord) => <em class={`tag ${r.saved ? 'good' : 'warn'}`}>{r.saved ? 'In SAP' : 'Not in SAP'}</em>;
+const savedTag = (r: QrRecord) => <em class={`tag ${inSap(r) ? 'good' : 'warn'}`}>{inSap(r) ? 'In SAP' : 'Not in SAP'}</em>;
 
-export function QrHome() {
+export function QrHome({ from = 'Attendance' }: { from?: string }) {
   const nav = useNav();
   const data = qr();
   const [busy, setBusy] = useState('');
@@ -199,7 +201,7 @@ export function QrHome() {
   };
 
   return (
-    <Screen title="QR attendance" backLabel="Attendance">
+    <Screen title="QR attendance" backLabel={from}>
       <button class="btn primary" onClick={scan}>
         <Icon name="scan" size={20} />
         Scan closing code
@@ -213,7 +215,7 @@ export function QrHome() {
               <span class="row-main">
                 <span>{r.name}</span>
                 <small>
-                  {dayName(r.date, { weekday: 'short', day: 'numeric', month: 'short' })}, {r.present.length} of {r.total} present
+                  {dayName(r.date, { weekday: 'short', day: 'numeric', month: 'short' })}, {presentNow(r).length} of {r.total} present
                 </small>
               </span>
               {savedTag(r)}
@@ -417,21 +419,55 @@ const cell = (v: string) => {
 export function QrResultScreen({ id }: { id: string }) {
   const nav = useNav();
   const r = record(id);
+  const data = qr();
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
+  const [query, setQuery] = useState('');
+  const [show, setShow] = useState<'all' | 'absent' | 'present'>('all');
+  /** Rows changed while a filter is on stay in view, so a slip can be put right. */
+  const [touched, setTouched] = useState<string[]>([]);
+  const [unsent, setUnsent] = useState(false);
+
+  const { people, whole } = r
+    ? peopleIn(
+        r,
+        r.list,
+        data.classes[r.classId]?.students,
+        data.records.find((x) => x.classId === r.classId && x.list?.length)?.list,
+      )
+    : { people: [], whole: false };
+  // Absent students come first when the screen opens. Rows then stay put while marks change.
+  const everyone = people.map((p) => p.no).join('|');
+  const order = useMemo(
+    () => new Map([...people].sort((a, b) => Number(a.here) - Number(b.here)).map((p, i) => [p.no, i])),
+    [everyone],
+  );
+
+  const send = () => syncResult(id).then((waiting) => setUnsent(waiting > 0));
   useEffect(() => {
-    if (r && !r.list) fetchNames(id);
+    if (!r) return;
+    if (!r.list || people.some((p) => p.name === p.no)) fetchNames(id);
+    if (r.changes) send();
   }, [id]);
   if (!r) return null;
 
-  const present = new Set(r.present);
-  const people = r.list?.length
-    ? r.list.map((s) => ({ no: s.no, name: s.name, here: present.has(s.no) }))
-    : r.present.map((no) => ({ no, name: no, here: true }));
-  // Anyone who checked in but has since left the list is still shown.
-  for (const no of r.present) if (!people.some((p) => p.no === no)) people.push({ no, name: no, here: true });
-  const absent = people.filter((p) => !p.here);
+  const present = people.filter((p) => p.here).length;
+  const away = Math.max(r.total, people.length) - present;
   const course = courseOf(r);
+  const saved = inSap(r);
+  const waiting = Object.keys(r.changes ?? {}).length;
+  const wanted = query.trim().toLowerCase();
+  const list = people
+    .filter((p) => show === 'all' || touched.includes(p.no) || p.here === (show === 'present'))
+    .filter((p) => !wanted || `${p.name} ${p.no}`.toLowerCase().includes(wanted))
+    .sort((a, b) => order.get(a.no)! - order.get(b.no)!);
+
+  const toggle = async (p: Person) => {
+    haptic();
+    setTouched((old) => (old.includes(p.no) ? old : [...old, p.no]));
+    await setMark(id, p.no, !p.here);
+    await send();
+  };
 
   const attempt = async (label: string, job: () => Promise<void>) => {
     setBusy(label);
@@ -489,26 +525,52 @@ export function QrResultScreen({ id }: { id: string }) {
     }
   };
 
-  const person = (p: (typeof people)[number]) => (
-    <div key={p.no} class="row static">
-      <Avatar name={p.name} size={34} />
+  const person = (p: Person) => (
+    <button
+      key={p.no}
+      class={`row ${p.here ? '' : 'off'}`}
+      role="switch"
+      aria-checked={!p.here}
+      aria-label={`${p.name} absent`}
+      onClick={() => toggle(p)}
+    >
+      <Avatar name={p.name} size={38} />
       <span class="row-main">
         <span>{p.name}</span>
-        {p.name !== p.no && <small>{p.no}</small>}
+        {(p.name !== p.no || r.mine?.includes(p.no)) && (
+          <small>
+            {[p.name !== p.no ? p.no : '', r.mine?.includes(p.no) ? 'changed by you' : ''].filter(Boolean).join(', ')}
+          </small>
+        )}
       </span>
-      <em class={`tag ${p.here ? 'good' : 'bad'}`}>{p.here ? 'Present' : 'Absent'}</em>
-    </div>
+      <span class="att-state">{p.here ? 'Present' : 'Absent'}</span>
+    </button>
   );
 
   return (
-    <Screen title={r.name} subtitle={longDay(r.date)} backLabel="Results">
+    <Screen
+      title={r.name}
+      subtitle={longDay(r.date)}
+      backLabel="Results"
+      footer={
+        <button class={`btn ${saved ? 'plain' : 'primary'}`} disabled={!!busy} onClick={mark}>
+          {busy === 'mark'
+            ? 'Opening SAP'
+            : saved
+              ? 'Open in SAP again'
+              : away
+                ? `Mark in SAP, ${away} absent`
+                : 'Mark in SAP, everyone present'}
+        </button>
+      }
+    >
       <div class="stats two-stats">
         <div class="stat">
-          <b>{r.present.length}</b>
+          <b>{present}</b>
           <span>Present</span>
         </div>
         <div class="stat bad">
-          <b>{Math.max(0, r.total - r.present.length)}</b>
+          <b>{away}</b>
           <span>Absent</span>
         </div>
       </div>
@@ -517,14 +579,62 @@ export function QrResultScreen({ id }: { id: string }) {
           {problem}
         </div>
       )}
-      {r.saved && (
+      {saved ? (
         <p class="allset">
           <Icon name="check" size={18} /> Saved in SAP.
         </p>
+      ) : (
+        r.saved && (
+          <div class="notice say" role="status">
+            The marks changed after they were saved. Mark in SAP again to update it.
+          </div>
+        )
       )}
-      <button class={`btn ${r.saved ? 'plain' : 'primary'}`} disabled={!!busy} onClick={mark}>
-        {busy === 'mark' ? 'Opening SAP' : r.saved ? 'Open in SAP again' : 'Mark in SAP'}
-      </button>
+      {!whole && away > 0 && (
+        <div class="notice say">
+          {plural(away, 'student')} did not check in. To see who, this phone needs the class list.
+          <div>
+            {data.server ? (
+              <button onClick={() => fetchNames(id)}>Get the list</button>
+            ) : (
+              <button onClick={() => nav.open({ name: 'qr', from: 'Back' })}>Connect the class page</button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <p class="hint">Tap a student to change their mark.</p>
+      {people.length > 10 && <Search value={query} placeholder="Search by name or number" onChange={setQuery} />}
+      {whole && (
+        <Segmented
+          options={[
+            { value: 'all', label: 'Everyone' },
+            { value: 'absent', label: 'Absent' },
+            { value: 'present', label: 'Present' },
+          ]}
+          value={show}
+          onChange={(v) => {
+            setShow(v);
+            setTouched([]);
+          }}
+        />
+      )}
+      {unsent && waiting > 0 && data.server && (
+        <div class="notice say" role="status">
+          {waiting === 1 ? '1 change is' : `${waiting} changes are`} on this phone but not yet on your class page.
+          <div>
+            <button onClick={send}>Send now</button>
+          </div>
+        </div>
+      )}
+      {list.length ? (
+        <div class="group roll">{list.map(person)}</div>
+      ) : (
+        <p class="muted center">
+          {wanted ? `Nobody matches “${query.trim()}”.` : show === 'absent' ? 'Nobody is absent.' : 'Nobody is present.'}
+        </p>
+      )}
+
       <div class="group">
         <LinkRow
           icon="classes"
@@ -535,20 +645,6 @@ export function QrResultScreen({ id }: { id: string }) {
         />
         <LinkRow icon="share" label="Share as spreadsheet" run={share} />
       </div>
-
-      {r.list?.length ? (
-        <>
-          <h2 class="heading">{absent.length ? 'Did not check in' : 'Everyone checked in'}</h2>
-          {absent.length > 0 && <div class="group">{absent.map(person)}</div>}
-          <h2 class="heading">Checked in</h2>
-        </>
-      ) : (
-        <>
-          <p class="hint">Names appear when this phone has the class list. The numbers are enough to mark SAP.</p>
-          <h2 class="heading">Checked in</h2>
-        </>
-      )}
-      <div class="group">{people.filter((p) => p.here).map(person)}</div>
       <button
         class="btn plain"
         onClick={async () => {

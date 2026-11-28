@@ -22,6 +22,7 @@ import { FIRST_TAB, moduleOf, NavContext, type Module, type Nav, type Route, typ
 import { closeAllSheets, Overlays } from './overlay';
 import { Home } from './Home';
 import { Classes } from './Classes';
+import { Quizzes } from './Quizzes';
 import { Reports } from './Reports';
 import { SettingsScreen } from './Settings';
 import { SectionScreen } from './SectionScreen';
@@ -48,19 +49,19 @@ const TABS: Record<Module, TabItem[]> = {
   marking: [
     { tab: 'home', label: 'Home', icon: 'home' },
     { tab: 'classes', label: 'Classes', icon: 'classes' },
+    { tab: 'quizzes', label: 'Quizzes', icon: 'file' },
     { tab: 'reports', label: 'Reports', icon: 'chart' },
-    { tab: 'settings', label: 'Settings', icon: 'gear' },
   ],
   timetable: [
     { tab: 'today', label: 'Today', icon: 'today' },
     { tab: 'week', label: 'My week', icon: 'calendar' },
     { tab: 'browse', label: 'Browse', icon: 'list' },
-    { tab: 'manage', label: 'Manage', icon: 'gear' },
+    { tab: 'manage', label: 'Manage', icon: 'edit' },
   ],
   // Attendance is one screen and the classes opened from it.
   attendance: [],
 };
-const ALL_TABS: Tab[] = ['home', 'classes', 'reports', 'settings', 'today', 'week', 'find', 'browse', 'manage', 'attendance'];
+const ALL_TABS: Tab[] = ['home', 'classes', 'quizzes', 'reports', 'today', 'week', 'find', 'browse', 'manage', 'attendance'];
 
 let nextKey = 20;
 const root = (tab: Tab, key: number): Entry => ({ key, route: { name: tab } });
@@ -72,6 +73,8 @@ function view(route: Route) {
       return <Home />;
     case 'classes':
       return <Classes />;
+    case 'quizzes':
+      return <Quizzes />;
     case 'reports':
       return <Reports />;
     case 'settings':
@@ -107,7 +110,7 @@ function view(route: Route) {
     case 'class':
       return <ClassScreen date={route.date} result={route.result} />;
     case 'qr':
-      return <QrHome />;
+      return <QrHome from={route.from} />;
     case 'qrresult':
       return <QrResultScreen id={route.id} />;
     case 'qrclasses':

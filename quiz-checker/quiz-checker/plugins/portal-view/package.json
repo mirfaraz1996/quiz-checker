@@ -1,7 +1,7 @@
 {
   "name": "portal-view",
   "version": "1.0.0",
-  "description": "Shows the university's attendance page in a second web view for Quiz Checker",
+  "description": "Shows the university's attendance page in a second web view for PocketUni",
   "type": "module",
   "capacitor": { "ios": { "src": "ios" } },
   "peerDependencies": { "@capacitor/core": "^8.0.0" }

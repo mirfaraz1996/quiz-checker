@@ -25,7 +25,9 @@ export function Screen(props: {
     <div class={`screen ${props.root ? 'root' : ''} ${props.footer ? 'has-dock' : ''} ${props.class ?? ''}`}>
       <header class={`navbar ${scrolled ? 'solid' : ''}`}>
         <div class="navbar-side">
-          {!props.root && (
+          {props.root ? (
+            <NavButton icon="gear" label="Settings" onClick={() => nav.open({ name: 'settings' })} />
+          ) : (
             <button class="back" onClick={props.onBack ?? nav.back}>
               <Icon name="back" size={20} />
               <span>{props.backLabel ?? 'Back'}</span>
