@@ -1,0 +1,37 @@
+{
+  "name": "quiz-checker",
+  "version": "4.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "sync": "npm run build && cap sync ios",
+    "build:web": "vite build -c vite.web.config.ts && vite build -c vite.web.config.ts --mode check && vite build -c vite.web.config.ts --mode read"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/share": "^8.0.3",
+    "jsqr": "^1.4.0",
+    "pdfjs-dist": "3.11.174",
+    "portal-view": "file:plugins/portal-view",
+    "preact": "^10.29.8",
+    "sheet-scanner": "file:plugins/sheet-scanner"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "@preact/preset-vite": "^2.10.6",
+    "qrcode-generator": "^2.0.4",
+    "typescript": "~5.9",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "canvas": "npm:@favware/skip-dependency@1.2.2"
+  }
+}
