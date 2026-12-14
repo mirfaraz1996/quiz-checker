@@ -1,7 +1,9 @@
 /** A quiz on the class page: sending it there, collecting, and what comes back. */
 import { useEffect, useState } from 'preact/hooks';
 import { keyComplete, totalMax } from '../../core/grade';
-import { keptNos, likelyClass, notSent, readyToSend, unsent } from '../../core/online';
+import { likelyClass, notSent, readyToSend, unsent } from '../../core/online';
+import { KIND_NAMES, samplesOf } from '../../core/samples';
+import { samplesPdf } from '../../quiz/samplesPdf';
 import { provisional } from '../../core/stats';
 import { haptic } from '../../device';
 import type { ApiError, ServerClass } from '../../qr/api';
@@ -177,7 +179,7 @@ export function useResults(quiz: Quiz | undefined) {
   const on = !!quiz?.online && !quiz.online.gone && !!db.qr?.server;
   const open = !!quiz?.online?.open;
   const sent = quiz?.online?.sent;
-  const changed = JSON.stringify(quiz && [quiz.title, quiz.date, quiz.questions, quiz.options, quiz.marksPerQuestion, quiz.partBMax, quiz.key]);
+  const changed = JSON.stringify(quiz && [quiz.title, quiz.date, quiz.questions, quiz.options, quiz.marksPerQuestion, quiz.partBMax, quiz.weight, quiz.key]);
 
   const get = async (asked: boolean) => {
     if (asked) setBusy(true);
@@ -326,15 +328,27 @@ export const keptAs = (quiz: Quiz, no: string) => KINDS.filter(([k]) => quiz.onl
 export function KeptSheets({ quiz }: { quiz: Quiz }) {
   const nav = useNav();
   const [busy, setBusy] = useState(false);
-  const online = quiz.online;
-  if (!online?.finalized || !keptNos(online.picks).length) return null;
-  const subs = subsOf(quiz.id).filter((s) => s.web);
-  const rows = KINDS.map(([kind, label]) => ({ label, sub: subs.find((s) => s.web!.no === online.picks![kind]) })).filter((r) => r.sub);
-  const toSave = unsavedKept(quiz).length;
-  const saved = subs.some((s) => s.pages.length);
+  const online = quiz.online?.finalized ? quiz.online : undefined;
+  const picked = samplesOf(db, quiz);
+  if (!picked.length) return null;
+  const rows = picked.map(({ kind, sub }) => ({ label: KIND_NAMES[kind], sub }));
+  const toSave = online ? unsavedKept(quiz).length : 0;
+  const saved = !!online && subsOf(quiz.id).some((s) => s.web && s.pages.length);
+  const makePdf = async () => {
+    haptic();
+    setBusy(true);
+    try {
+      const message = await samplesPdf(quiz);
+      if (message) showToast(message);
+    } catch (e) {
+      haptic('warning');
+      showToast((e as Error).message);
+    }
+    setBusy(false);
+  };
   return (
     <>
-      <h2 class="heading">Kept sheets</h2>
+      <h2 class="heading">{online ? 'Kept sheets' : 'Best, average and worst'}</h2>
       <div class="group">
         {rows.map(({ label, sub }) => {
           const score = provisional(quiz, sub!);
@@ -356,6 +370,10 @@ export function KeptSheets({ quiz }: { quiz: Quiz }) {
           );
         })}
       </div>
+      <button class="btn plain" disabled={busy} onClick={makePdf}>
+        <Icon name="share" size={18} />
+        {busy ? 'Making the PDF' : 'Save the three as a PDF'}
+      </button>
       {toSave > 0 && (
         <button
           class="btn plain"
@@ -383,7 +401,7 @@ export function KeptSheets({ quiz }: { quiz: Quiz }) {
           Remove saved pictures
         </button>
       )}
-      {!!online.deletes && online.deletes > Date.now() && (
+      {!!online?.deletes && online.deletes > Date.now() && (
         <p class="hint">The class page deletes the other sheets’ photos on {niceDate(dayOf(online.deletes))}.</p>
       )}
     </>

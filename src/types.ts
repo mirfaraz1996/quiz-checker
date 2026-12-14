@@ -31,6 +31,8 @@ export interface Quiz {
   marksPerQuestion: number;
   /** Marks for the written part, entered by hand. 0 = there is none. */
   partBMax: number;
+  /** What the quiz counts for in the course. When set, every total is scaled to it. */
+  weight?: number;
   /** Accepted letters per question, e.g. "C" or "BD". "" = not set. */
   key: string[];
   /** Set once the quiz is on the class page, where students send their sheets. */

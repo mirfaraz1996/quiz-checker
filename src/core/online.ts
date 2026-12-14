@@ -40,6 +40,7 @@ export const setupFor = (quiz: Quiz, classId: string, pages: number) => ({
   options: quiz.options,
   marksPerQuestion: quiz.marksPerQuestion,
   partBMax: quiz.partBMax,
+  ...(quiz.weight && quiz.weight > 0 ? { weight: quiz.weight } : {}),
   pages,
   key: Array.from({ length: quiz.questions }, (_, i) => quiz.key[i] ?? ''),
 });

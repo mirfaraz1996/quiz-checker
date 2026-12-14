@@ -311,6 +311,10 @@ attendance and quizzes.
 
 ## Part 8. Quizzes students send from their phones
 
+> **Best, average and worst.** Every quiz with marked, scanned sheets shows its best, average and worst sheet on the quiz screen, with **Save the three as a PDF**. The PDF has one page per picture, each headed with the quiz, class and mark. For a quiz sent to the class page, the three are the ones you finalized there, and their pictures are fetched when you make the PDF.
+
+> **Weightage.** In a quiz's settings, **Counts for** scales every total to the marks the quiz is worth in your course, for example a 20-box quiz that counts for 5 marks. Boxes are still marked one by one, and the total, the class results and the files you save are scaled. Leave it at 0 to keep marks as marked. For quizzes you made earlier, open each one's settings and set it, or turn on **Use for every quiz in this class**. Class page quizzes pick the change up automatically.
+
 Students photograph their own sheets. Your computer reads them, you check and finalize, and only the best, average and
 worst sheets keep their photos. This uses the class page from Part 7: set it up, connect your phone and add the class's
 student list first.

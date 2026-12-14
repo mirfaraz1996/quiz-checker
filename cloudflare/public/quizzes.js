@@ -14,7 +14,9 @@ const KINDS = [
 
 const round = (n) => Math.round(n * 100) / 100;
 const mcqMax = (setup) => round(setup.questions * setup.marksPerQuestion);
-const totalMax = (setup) => round(mcqMax(setup) + setup.partBMax);
+const rawMax = (setup) => round(mcqMax(setup) + setup.partBMax);
+const totalMax = (setup) => (setup.weight > 0 ? round(setup.weight) : rawMax(setup));
+const weighted = (setup, marks) => (setup.weight > 0 && rawMax(setup) ? round((marks * setup.weight) / rawMax(setup)) : marks);
 const keyDone = (setup) => setup.key.every((k) => k !== '');
 const clockLeft = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -653,7 +655,7 @@ export function quizScreens({ app, shell, segmented, searchBox, matches, go, lin
       const right = answers.filter((a, i) => a.letter && (setup.key[i] ?? '').includes(a.letter)).length;
       const mcq = round(right * setup.marksPerQuestion);
       const part = written.value === '' ? null : Number(written.value);
-      const total = setup.partBMax && part === null ? null : round(mcq + (part ?? 0));
+      const total = setup.partBMax && part === null ? null : weighted(setup, round(mcq + (part ?? 0)));
       score.replaceChildren(
         keyDone(setup) ? h('span', null, 'Multiple choice ', h('b', null, `${mcq} of ${mcqMax(setup)}`)) : h('span', null, 'The answer key is not complete'),
         keyDone(setup) && total !== null ? h('span', null, 'Total ', h('b', null, `${total} of ${totalMax(setup)}`)) : null,

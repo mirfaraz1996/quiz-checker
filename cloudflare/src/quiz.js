@@ -34,6 +34,11 @@ const SCHEMA = [
 
 const round = (n) => Math.round(n * 100) / 100;
 
+/** Marks as marked, and what the quiz counts for once its weight is applied. */
+export const rawMax = (setup) => round(setup.questions * setup.marksPerQuestion + setup.partBMax);
+export const totalMax = (setup) => (setup.weight > 0 ? round(setup.weight) : rawMax(setup));
+export const weighted = (setup, marks) => (setup.weight > 0 && rawMax(setup) ? round((marks * setup.weight) / rawMax(setup)) : marks);
+
 export const mcqScore = (setup, answers) => {
   let right = 0;
   for (let i = 0; i < setup.questions; i++) {
@@ -124,7 +129,7 @@ export function createQuizzes(page) {
     const waiting = needs(setup, p);
     const mcq = p.answers && keyComplete(setup) ? mcqScore(setup, p.answers) : null;
     const complete = mcq !== null && !waiting.length;
-    return { needs: waiting, mcq, total: complete ? round(mcq + (setup.partBMax ? p.partB : 0)) : null };
+    return { needs: waiting, mcq, total: complete ? weighted(setup, round(mcq + (setup.partBMax ? p.partB : 0))) : null };
   }
 
   function list() {
@@ -241,8 +246,9 @@ export function createQuizzes(page) {
     const key = Array.from({ length: body.questions }, (_, i) =>
       [...letters].filter((x) => String(body.key[i] ?? '').includes(x)).join(''),
     );
+    if (body.weight !== undefined && !number(body.weight, 0, 1000)) refuse(400, 'What the quiz counts for is not usable.');
     const { questions, options, marksPerQuestion, partBMax, pages } = body;
-    return { questions, options, marksPerQuestion, partBMax, pages, key };
+    return { questions, options, marksPerQuestion, partBMax, ...(body.weight > 0 ? { weight: body.weight } : {}), pages, key };
   }
 
   function save(id, body) {
@@ -619,6 +625,7 @@ export function createQuizzes(page) {
       const p = paperRow(id, found.no);
       const m = p && marked(q.setup, p);
       const max = round(q.setup.questions * q.setup.marksPerQuestion);
+      const counted = q.setup.weight > 0;
       out.push({
         class: k.name,
         title: q.title,
@@ -626,12 +633,10 @@ export function createQuizzes(page) {
         state: !p ? 'missing' : m.total === null ? 'waiting' : 'marked',
         ...(m && m.total !== null
           ? {
-              mcq: m.mcq,
-              mcqMax: max,
-              written: q.setup.partBMax ? p.partB : null,
-              writtenMax: q.setup.partBMax,
+              // The parts are out of the marks as marked, so they are left out of a scaled quiz.
+              ...(counted ? {} : { mcq: m.mcq, mcqMax: max, written: q.setup.partBMax ? p.partB : null, writtenMax: q.setup.partBMax }),
               total: m.total,
-              totalMax: round(max + q.setup.partBMax),
+              totalMax: totalMax(q.setup),
             }
           : {}),
       });

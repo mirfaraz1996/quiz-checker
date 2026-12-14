@@ -8,7 +8,17 @@ export const keyComplete = (quiz: Quiz) =>
 
 export const mcqMax = (quiz: Quiz) => round(quiz.questions * quiz.marksPerQuestion);
 
-export const totalMax = (quiz: Quiz) => round(mcqMax(quiz) + quiz.partBMax);
+/** Marks as marked, before the quiz's weight is applied. */
+export const rawMax = (quiz: Quiz) => round(mcqMax(quiz) + quiz.partBMax);
+
+/** What the quiz counts for: its weight, or else the marks as marked. */
+export const totalMax = (quiz: Quiz) => (quiz.weight && quiz.weight > 0 ? round(quiz.weight) : rawMax(quiz));
+
+/** Brings marks out of `rawMax` to the quiz's weight. */
+export const weighted = (quiz: Quiz, marks: number) => {
+  const raw = rawMax(quiz);
+  return quiz.weight && quiz.weight > 0 && raw ? round((marks * quiz.weight) / raw) : marks;
+};
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -18,7 +28,7 @@ export function mcqScore(quiz: Quiz, answers: Answer[]): number {
   return round(right * quiz.marksPerQuestion);
 }
 
-export const totalScore = (quiz: Quiz, s: Submission) => round(mcqScore(quiz, s.answers) + (s.partB ?? 0));
+export const totalScore = (quiz: Quiz, s: Submission) => weighted(quiz, round(mcqScore(quiz, s.answers) + (s.partB ?? 0)));
 
 /** A sheet on the class page that has not been read or confirmed there yet. */
 export const unconfirmed = (s: Submission) => !!s.web?.needs.some((n) => n !== 'written');

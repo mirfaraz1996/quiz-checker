@@ -489,6 +489,20 @@ describe('a student’s marks', () => {
     expect((await p1.call('POST', 'student/marks', {})).data.quizzes).toEqual([]);
   });
 
+  it('are scaled to what the quiz counts for', async () => {
+    const s = await ready();
+    await s.teacher.call('PUT', 'teacher/quizzes/q1', { ...setup, weight: 9 });
+    await s.collect();
+    const p1 = await s.submit(s1);
+    await s.read(s1, 3);
+    await s.mark(s1, { partB: 8 });
+    await s.teacher.call('POST', 'teacher/quizzes/q1/release', { release: true });
+    const mine = (await p1.call('POST', 'student/marks', {})).data.quizzes[0];
+    expect(mine).toMatchObject({ state: 'marked', total: 7, totalMax: 9 });
+    expect(mine.mcq).toBeUndefined();
+    expect((await s.teacher.call('PUT', 'teacher/quizzes/q1', { ...setup, weight: -1 })).status).toBe(400);
+  });
+
   it('are not shown to a phone nobody registered', async () => {
     const s = await ready();
     expect((await s.visitor().call('POST', 'student/marks', {})).data.reason).toBe('unregistered');

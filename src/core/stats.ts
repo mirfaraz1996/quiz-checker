@@ -1,6 +1,6 @@
 /** Numbers behind the dashboards. */
 import type { Database, Quiz, Section, Student, Submission } from '../types';
-import { isCorrect, keyComplete, matches, mcqScore, totalMax, totalScore, unconfirmed } from './grade';
+import { isCorrect, keyComplete, matches, mcqMax, mcqScore, totalMax, totalScore, unconfirmed, weighted } from './grade';
 
 /** Percentage for a finished sheet, or null while the key or written marks are missing. */
 export function percent(quiz: Quiz, s: Submission): number | null {
@@ -12,7 +12,7 @@ export function percent(quiz: Quiz, s: Submission): number | null {
 export function provisional(quiz: Quiz, s: Submission): { value: number; max: number; partial: boolean } | null {
   if (!keyComplete(quiz) || s.web?.needs.includes('reading')) return null;
   if (quiz.partBMax > 0 && s.partB === null)
-    return { value: mcqScore(quiz, s.answers), max: Math.round(quiz.questions * quiz.marksPerQuestion * 100) / 100, partial: true };
+    return { value: weighted(quiz, mcqScore(quiz, s.answers)), max: weighted(quiz, mcqMax(quiz)), partial: true };
   return { value: totalScore(quiz, s), max: totalMax(quiz), partial: unconfirmed(s) };
 }
 
